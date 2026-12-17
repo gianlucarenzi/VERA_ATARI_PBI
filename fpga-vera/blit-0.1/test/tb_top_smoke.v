@@ -1,0 +1,182 @@
+// Smoke test of the whole top module, driven only through the CPU bus pins
+// (5 address lines, 8 data lines, /CS /RD /WR) like the Atari does:
+//   - identity bytes, register read-back
+//   - VRAM write / read back through DATA0 and DATA1, both with auto-increment
+//   - vertical blank interrupt (IEN / ISR / extbus_irq_n)
+//   - a 640x480 1 bpp bitmap on layer 0 shown on the VGA pins
+// Bus cycles are spaced like back-to-back STA/LDA instructions at 1.79 MHz
+// (>= 4 CPU cycles = 2.2 us), the fastest the Atari can access the card.
+`timescale 1ns/1ps
+module tb_top_smoke;
+    reg clk25 = 0;
+    always #20 clk25 = !clk25;
+
+    reg        cs_n = 1, rd_n = 1, wr_n = 1;
+    reg  [4:0] a = 0;
+    reg  [7:0] dout = 0;
+    reg        drive = 0;
+    wire [7:0] d = drive ? dout : 8'bz;
+    wire       irq_n;
+    wire [3:0] vga_r, vga_g, vga_b;
+    wire       vga_hsync, vga_vsync;
+    wire       spi_sck, spi_mosi, spi_ssel_n_sd, audio_lrck, audio_bck, audio_data;
+
+    top dut(.clk25(clk25),
+        .extbus_cs_n(cs_n), .extbus_rd_n(rd_n), .extbus_wr_n(wr_n), .extbus_a(a), .extbus_d(d), .extbus_irq_n(irq_n),
+        .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hsync(vga_hsync), .vga_vsync(vga_vsync),
+        .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_miso(1'b1), .spi_ssel_n_sd(spi_ssel_n_sd),
+        .audio_lrck(audio_lrck), .audio_bck(audio_bck), .audio_data(audio_data));
+
+    integer errors = 0;
+    reg [7:0] got;
+
+    task bus_write(input [4:0] addr, input [7:0] data);
+        begin
+            a = addr; dout = data; drive = 1; cs_n = 0; wr_n = 1;
+            #50 wr_n = 0;
+            #280 wr_n = 1;
+            #10 cs_n = 1; drive = 0;
+            #2300;
+        end
+    endtask
+
+    task bus_read(input [4:0] addr);
+        begin
+            a = addr; drive = 0; cs_n = 0; wr_n = 1; rd_n = 1;
+            #50 rd_n = 0;
+            #250 got = d;
+            #30 rd_n = 1;
+            #10 cs_n = 1;
+            #2300;
+        end
+    endtask
+
+    task expect8(input [255:0] what, input [7:0] want);
+        begin
+            if (got !== want) begin
+                errors = errors + 1;
+                $display("FAIL %0s: got %02x, wanted %02x", what, got, want);
+            end
+        end
+    endtask
+
+    // only the bits in mask are compared
+    task expect_bits(input [255:0] what, input [7:0] mask, input [7:0] want);
+        begin
+            if ((got & mask) !== want) begin
+                errors = errors + 1;
+                $display("FAIL %0s: got %02x, wanted %02x under mask %02x", what, got, want, mask);
+            end
+        end
+    endtask
+
+    integer i;
+
+    // ---- VGA capture: pixel (line L, x) is 33*800 + L*800 + x clocks after the vsync pulse ends
+    integer vsyncs = 0, cyc = 0, hs_frame = 0, hs_frame_done = 0;
+    reg armed = 0, cfg_done = 0, prev_vs = 1;
+    reg [639:0] line_px [0:2];
+    integer rel, ln, px, hs_edges = 0;
+    reg prev_hs = 1;
+    initial begin line_px[0] = 0; line_px[1] = 0; line_px[2] = 0; end
+    always @(negedge clk25) begin
+        // vsync edges count only once everything is configured (no edge of the reset phase)
+        if (cfg_done && vga_vsync === 1'b1 && prev_vs === 1'b0) begin
+            vsyncs = vsyncs + 1;
+            if (vsyncs == 1) begin armed = 1; cyc = 0; hs_frame = 0; end
+            if (vsyncs == 2) hs_frame_done = 1;
+        end
+        prev_vs = vga_vsync;
+        if (vga_hsync === 1'b0 && prev_hs === 1'b1) begin
+            hs_edges = hs_edges + 1;
+            if (armed && !hs_frame_done) hs_frame = hs_frame + 1;
+        end
+        prev_hs = vga_hsync;
+        if (armed) begin
+            rel = cyc - 33 * 800;
+            if (rel >= 0 && rel < 3 * 800) begin
+                ln = rel / 800; px = rel % 800;
+                if (px < 640) line_px[ln][px] = vga_r[3];
+            end
+            cyc = cyc + 1;
+        end
+    end
+
+    reg [639:0] want0, want1, want2;
+    integer t;
+
+    initial begin
+        #20000;   // power-on reset (128 clocks) long done
+
+        // ---- identity: DCSEL = 63
+        bus_write(5'h05, 8'h7E);
+        bus_read(5'h09); expect8("ID[0] 'V'", 8'h56);
+        bus_read(5'h0A); expect8("ID major", 8'h00);
+        bus_read(5'h0B); expect8("ID minor", 8'h01);
+        bus_read(5'h0C); expect8("ID build", 8'h00);
+        bus_write(5'h05, 8'h00);
+
+        // ---- layer 0 registers read back
+        bus_write(5'h0D, 8'h04); bus_read(5'h0D); expect8("L0_CONFIG", 8'h04);
+        bus_write(5'h0F, 8'h01); bus_read(5'h0F); expect8("L0_TILEBASE", 8'h01);
+        bus_write(5'h10, 8'h5A); bus_read(5'h10); expect8("L0_HSCROLL_L", 8'h5A);
+        bus_write(5'h10, 8'h00);
+
+        // ---- VRAM: line 0 = 0xAA x 80, line 1 = 0xFF x 80, line 2 = 0xF0 x 80
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h00); bus_write(5'h02, 8'h10);   // ADDR0 = 0, increment 1
+        for (i = 0; i < 80; i = i + 1) bus_write(5'h03, 8'hAA);
+        for (i = 0; i < 80; i = i + 1) bus_write(5'h03, 8'hFF);
+        for (i = 0; i < 80; i = i + 1) bus_write(5'h03, 8'hF0);
+
+        // ---- read back through DATA0 (ADDR0) and DATA1 (ADDR1), auto-increment
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h00); bus_write(5'h02, 8'h10);
+        bus_read(5'h03); expect8("DATA0[0]", 8'hAA);
+        bus_read(5'h03); expect8("DATA0[1]", 8'hAA);
+        bus_write(5'h05, 8'h01);                                                   // ADDRSEL = 1
+        bus_write(5'h00, 8'h50); bus_write(5'h01, 8'h00); bus_write(5'h02, 8'h10); // ADDR1 = 80, increment 1
+        bus_read(5'h04); expect8("DATA1[80]", 8'hFF);
+        bus_read(5'h04); expect8("DATA1[81]", 8'hFF);
+        bus_write(5'h00, 8'hA0); bus_write(5'h01, 8'h00);                          // ADDR1 = 160
+        bus_read(5'h04); expect8("DATA1[160]", 8'hF0);
+        bus_write(5'h05, 8'h00);
+        bus_read(5'h03); expect8("DATA0[2] after DATA1 accesses", 8'hAA);
+
+        // ---- video on: layer 0, VGA; vertical blank interrupt
+        bus_write(5'h09, 8'h11);
+        cfg_done = 1;
+        bus_read(5'h09); expect8("DC_VIDEO", 8'h11);
+        bus_write(5'h06, 8'h01);
+        t = 0;
+        while (irq_n && t < 30000) begin #1000; t = t + 1; end
+        if (irq_n) begin errors = errors + 1; $display("FAIL: no VSYNC interrupt in 30 ms"); end
+        // the LINE status bit (1) also sets at every frame, enabled or not, as in 48.0.1
+        bus_read(5'h07); expect_bits("ISR VSYNC", 8'hF9, 8'h01);
+        bus_write(5'h07, 8'h03);
+        #1000;
+        if (!irq_n) begin errors = errors + 1; $display("FAIL: IRQ not released after clearing ISR"); end
+        bus_read(5'h07); expect_bits("ISR cleared", 8'hFF, 8'h00);
+
+        // ---- wait for the captured frame
+        wait (hs_frame_done);
+
+        for (i = 0; i < 640; i = i + 1) begin
+            want0[i] = (i % 2 == 0);          // 0xAA: 1,0,1,0...
+            want1[i] = 1'b1;                  // 0xFF
+            want2[i] = ((i % 8) < 4);         // 0xF0: 1,1,1,1,0,0,0,0
+        end
+        if (line_px[0] !== want0) begin errors = errors + 1; $display("FAIL: VGA line 0 (0xAA pattern) differs: %h", line_px[0]); end
+        if (line_px[1] !== want1) begin errors = errors + 1; $display("FAIL: VGA line 1 (0xFF) differs: %h", line_px[1]); end
+        if (line_px[2] !== want2) begin errors = errors + 1; $display("FAIL: VGA line 2 (0xF0 pattern) differs: %h", line_px[2]); end
+        if (hs_frame != 525) begin errors = errors + 1; $display("FAIL: %0d hsync pulses in a frame, wanted 525", hs_frame); end
+
+        if (errors == 0) $display("PASS top smoke: identity, registers, VRAM, VSYNC IRQ, 640x480 1bpp on VGA (525 lines per frame)");
+        else             $display("FAIL top smoke: %0d errors", errors);
+        $finish;
+    end
+
+    initial begin
+        #200000000;
+        $display("FAIL top smoke: timeout");
+        $finish;
+    end
+endmodule
