@@ -293,6 +293,12 @@ DOS 2.0S, \texttt{RUNCPM.COM}, \texttt{VERA8030.SYS}\strut
 \end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
 \texttt{TESTRIO} with MyPicoDos autorun and the test files\strut
 \end{minipage}\tabularnewline
+\begin{minipage}[t]{0.47\columnwidth}\raggedright
+\texttt{disk6-vebra.atr}\strut
+\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
+DOS 2.0S and \texttt{TESTBLIT.COM} as \texttt{AUTORUN.SYS}: it starts at
+boot (for \texttt{-vebra})\strut
+\end{minipage}\tabularnewline
 \bottomrule
 \end{longtable}
 
@@ -741,8 +747,27 @@ oblique and straight lines, a command list, BUSY and ABORT, and the
 blit-done interrupt through the \texttt{VIMIRQ} hook of
 \texttt{vera\_irq.s}. Each section prints its name; a failure prints the
 check and the values. Expected result: \textbf{PASS 86, FAIL 0}, in PAL
-and in NTSC. At the end the program draws a scene (a window with a
-pattern title bar, lines and an inverted selection) in the VEBRA window.
+and in NTSC. At the end the program draws a scene in the VEBRA window: a
+window with a drop shadow, a pattern title bar and close box, icons,
+lines of every slope and an inverted selection across them. Then the
+window, with its content, bounces off the edges of the screen until a
+key is pressed: the program keeps two screens in VRAM and switches
+between them at the VSYNC (\texttt{L0\_TILEBASE}), and in the hidden one
+the blitter copies the window, shifted by a few pixels, and paints the
+uncovered desktop again with the 50\% pattern, so every picture shown is
+complete.
+
+From the disk, the test starts by itself at boot (\texttt{TESTBLIT.COM}
+is its \texttt{AUTORUN.SYS}; after the last key the DUP menu follows):
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\VariableTok{$EMU} \ExtensionTok{{-}xl}\NormalTok{ {-}pal {-}nopatch {-}vebra {-}vebra{-}rom vebra\_pbi\_handler.rom disk6{-}vebra.atr}
+\end{Highlighting}
+\end{Shaded}
+
+With \texttt{-nopatch} the disk is read at the real serial speed: the
+result appears after about 30 seconds.
 
 \hypertarget{what-the-emulation-models-and-what-it-does-not}{%
 \subsection{What the emulation models, and what it does

@@ -294,6 +294,12 @@ DOS 2.0S, \texttt{RUNCPM.COM}, \texttt{VERA8030.SYS}\strut
 \end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
 \texttt{TESTRIO} con autorun MyPicoDos e i file di prova\strut
 \end{minipage}\tabularnewline
+\begin{minipage}[t]{0.47\columnwidth}\raggedright
+\texttt{disk6-vebra.atr}\strut
+\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
+DOS 2.0S e \texttt{TESTBLIT.COM} come \texttt{AUTORUN.SYS}: parte
+all'avvio (per \texttt{-vebra})\strut
+\end{minipage}\tabularnewline
 \bottomrule
 \end{longtable}
 
@@ -800,8 +806,26 @@ una lista di comandi, BUSY e ABORT, e l'interrupt di fine blit tramite
 l'hook \texttt{VIMIRQ} di \texttt{vera\_irq.s}. Ogni sezione stampa il
 suo nome; un errore stampa il controllo e i valori. Risultato atteso:
 \textbf{PASS 86, FAIL 0}, in PAL e in NTSC. Alla fine il programma
-disegna una scena (una finestra con barra del titolo a pattern, linee e
-una selezione invertita) nella finestra VEBRA.
+disegna una scena nella finestra VEBRA: una finestra con ombra, barra
+del titolo a pattern e casella di chiusura, icone, linee di ogni
+inclinazione e una selezione invertita che le incrocia. Poi la finestra,
+con il suo contenuto, rimbalza contro i lati dello schermo finché non si
+preme un tasto: il programma tiene in VRAM due schermi e li alterna al
+VSYNC (\texttt{L0\_TILEBASE}); in quello nascosto il blitter copia la
+finestra spostata di pochi pixel e ridisegna il desktop scoperto con il
+pattern al 50\%, così ogni immagine mostrata è completa.
+
+Dal disco il test parte da solo all'avvio (\texttt{TESTBLIT.COM} è il
+suo \texttt{AUTORUN.SYS}; dopo l'ultimo tasto segue il menu del DUP):
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\VariableTok{$EMU} \ExtensionTok{{-}xl}\NormalTok{ {-}pal {-}nopatch {-}vebra {-}vebra{-}rom vebra\_pbi\_handler.rom disk6{-}vebra.atr}
+\end{Highlighting}
+\end{Shaded}
+
+Con \texttt{-nopatch} il disco viene letto alla velocità seriale reale:
+il risultato compare dopo circa 30 secondi.
 
 \hypertarget{che-cosa-modella-lemulazione-e-che-cosa-no}{%
 \subsection{Che cosa modella l'emulazione, e che cosa

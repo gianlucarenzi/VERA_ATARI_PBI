@@ -95,6 +95,7 @@ Prodotti principali:
 | `disk2-veratests-80x60.atr` | `TEST6`, `TESTGS6`, `TESTMAZ6`, `TESTMTX6`, `TESTRMT`, `VERA8060.SYS` |
 | `disk3-standalone.atr` | `TESTFX`, `TESTIRQ`, `TESTPLR` + `DEMO.VTM` (test senza driver) |
 | `disk4-rmtio.atr` | `TESTRIO` con autorun MyPicoDos e i file di prova |
+| `disk6-vebra.atr` | DOS 2.0S e `TESTBLIT.COM` come `AUTORUN.SYS`: parte all'avvio (per `-vebra`) |
 
 I programmi `TESTn`/`TESTGSn`/`TESTMAZn`/`TESTMTXn` dei dischi `disk2`
 contengono già il driver della loro risoluzione (`n` = 4: 40×30,
@@ -333,8 +334,23 @@ le linee rette e oblique, una lista di comandi, BUSY e ABORT, e l'interrupt di
 fine blit tramite l'hook `VIMIRQ` di `vera_irq.s`. Ogni sezione stampa il suo
 nome; un errore stampa il controllo e i valori. Risultato atteso:
 **PASS 86, FAIL 0**, in PAL e in NTSC. Alla fine il programma disegna una scena
-(una finestra con barra del titolo a pattern, linee e una selezione invertita)
-nella finestra VEBRA.
+nella finestra VEBRA: una finestra con ombra, barra del titolo a pattern e
+casella di chiusura, icone, linee di ogni inclinazione e una selezione invertita
+che le incrocia. Poi la finestra, con il suo contenuto, rimbalza contro i lati
+dello schermo finché non si preme un tasto: il programma tiene in VRAM due
+schermi e li alterna al VSYNC (`L0_TILEBASE`); in quello nascosto il blitter
+copia la finestra spostata di pochi pixel e ridisegna il desktop scoperto con il
+pattern al 50%, così ogni immagine mostrata è completa.
+
+Dal disco il test parte da solo all'avvio (`TESTBLIT.COM` è il suo
+`AUTORUN.SYS`; dopo l'ultimo tasto segue il menu del DUP):
+
+```sh
+$EMU -xl -pal -nopatch -vebra -vebra-rom vebra_pbi_handler.rom disk6-vebra.atr
+```
+
+Con `-nopatch` il disco viene letto alla velocità seriale reale: il risultato
+compare dopo circa 30 secondi.
 
 ## Che cosa modella l'emulazione, e che cosa no
 

@@ -90,7 +90,7 @@ BUNDLE_VERA = bundle_vera.py
 .PHONY: all clean cleanall install atr labels drivers clean_objs
 
 # The default target builds the PBI ROM and all three driver versions.
-all: $(TARGET) $(VEBRA_TARGET) $(SYS) drivers disk1-runcpm.atr disk2-veratests-40x30.atr disk2-veratests-80x30.atr disk2-veratests-80x60.atr disk3-standalone.atr disk4-rmtio.atr disk5-memtest.atr
+all: $(TARGET) $(VEBRA_TARGET) $(SYS) drivers disk1-runcpm.atr disk2-veratests-40x30.atr disk2-veratests-80x30.atr disk2-veratests-80x60.atr disk3-standalone.atr disk4-rmtio.atr disk5-memtest.atr disk6-vebra.atr
 
 # Rule to generate the three resolution-specific drivers.
 # Each build requires a clean objects pass to ensure correct defines are applied.
@@ -536,6 +536,18 @@ disk5-memtest.atr: $(TEST_MEM_EXE) $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(F
 	mkdir -p .atrbuild/disk5
 	cp $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(TEST_MEM_EXE) .atrbuild/disk5/
 	$(DIR2ATR) -E -b Dos20 $@ .atrbuild/disk5
+	$(PYTHON) $(FIX_ATR) $@
+	$(call copy_atr_to_fujinet,$@)
+
+# VEBRA (blit-0.1 bitstream) test, standalone (disk3 is full): TESTBLIT.COM is
+# the AUTORUN.SYS of the disk, so DOS 2.0S runs it at boot (cold start of
+# atari800 -vebra); when it ends, the DUP menu follows
+disk6-vebra.atr: $(TEST_BLIT_EXE) $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(FIX_ATR)
+	rm -rf .atrbuild/disk6
+	mkdir -p .atrbuild/disk6
+	cp $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS .atrbuild/disk6/
+	cp $(TEST_BLIT_EXE) .atrbuild/disk6/AUTORUN.SYS
+	$(DIR2ATR) -E -b Dos20 $@ .atrbuild/disk6
 	$(PYTHON) $(FIX_ATR) $@
 	$(call copy_atr_to_fujinet,$@)
 

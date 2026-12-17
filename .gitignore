@@ -62,6 +62,7 @@ vera_pbi.atr
 /disk3-standalone.atr
 /disk4-rmtio.atr
 /disk5-memtest.atr
+/disk6-vebra.atr
 /vera-tests/test_font.o
 /vera-tests/test_gradient_scroll.o
 /vera-tests/test_maze.o

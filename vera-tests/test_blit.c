@@ -7,8 +7,9 @@
  * the desktop and the registers the desktop leaves), so start it from a cold start.
  *
  * Every blit is checked against a result worked out by hand (or by a pixel loop in C below), read
- * back through the VERA data port.  At the end it draws a small desktop scene (windows, a pattern,
- * lines, an icon) with the blitter, to look at in the VEBRA window.
+ * back through the VERA data port.  At the end it draws a small desktop scene (a window, a pattern,
+ * lines, icons) with the blitter, to look at in the VEBRA window, and then moves the window, with
+ * its content, bouncing off the edges of the screen until a key is pressed.
  *
  * Build: see Makefile (TESTBLIT.COM).
  */
@@ -528,45 +529,165 @@ static void t_irq(void)
     vera_irq_remove();
 }
 
-/* the scene: a window with a title bar, a pattern, lines, an icon */
+/* The scene, drawn with the blitter once the checks are done: a System 6 style window
+ * on the gray desktop, 400x302 pixels at (48, 40): drop shadow, frame, a title bar with the
+ * 8x8 pattern and a close box, a row of icons, a fan of lines of every slope, two lines
+ * going up, and an inverted selection across them.  Everything stays inside the window and
+ * the screen.  The pattern and the icon live in VRAM above the picture ($9800, $A000).
+ * Black = 0 bits: a constant 0 with ROP C, ink of the icons cleared with ROP 2 (D & ~S). */
+#define PAT_ADDR   0x9800UL
+#define ICON_ADDR  0xA000UL
+
+static void fillrect(unsigned long dst, unsigned char dbit, unsigned int w, unsigned int h,
+                     unsigned char rop, unsigned char k)
+{
+    rect(dst, dbit, 0, 0, 80, 0, w, h, rop, 0, k);
+    rect_wait();
+}
+
 static void scene(void)
 {
     static const unsigned char icon[8] = { 0x3C, 0x42, 0xA5, 0x81, 0xA5, 0x99, 0x42, 0x3C };
     unsigned int i;
 
-    vset(0x3000, INC1);
+    vset(PAT_ADDR, INC1);                                      /* 50% pattern: 8 rows of one byte */
     for (i = 0; i < 8; i++) V_DATA0 = (i & 1) ? 0x55 : 0xAA;
-    vset(0xA000, INC1);                                       /* the icon: 8 rows of one byte */
+    vset(ICON_ADDR, INC1);                                     /* the icon: 8 rows of one byte */
     for (i = 0; i < 8; i++) V_DATA0 = icon[i];
 
-    rect(80 * 40 + 6, 0, 0, 0, 80, 0, 400, 300, 0x0C, 0, 0xFF);          /* window: white */
+    fillrect(80UL * 46 + 6, 6, 400, 302, 0x0C, 0x00);          /* shadow, 6 pixels down and right */
+    fillrect(80UL * 40 + 6, 0, 400, 302, 0x0C, 0xFF);          /* the window: white */
+    fillrect(80UL * 40 + 6, 0, 400, 2, 0x0C, 0x00);            /* frame: top, bottom, left, right */
+    fillrect(80UL * 340 + 6, 0, 400, 2, 0x0C, 0x00);
+    fillrect(80UL * 40 + 6, 0, 2, 302, 0x0C, 0x00);
+    fillrect(80UL * 40 + 55, 6, 2, 302, 0x0C, 0x00);
+
+    breg(0x13, (unsigned char)PAT_ADDR); breg(0x14, (unsigned char)(PAT_ADDR >> 8)); breg(0x15, 0);
+    rect(80UL * 42 + 6, 2, 0, 0, 80, 0, 396, 18, 0x0C, 1, 0);  /* title bar: pattern, inside the frame */
     rect_wait();
-    rect(80 * 40 + 6, 0, 0, 0, 80, 0, 400, 2, 0x0C, 0, 0x00);            /* frame: top, bottom, sides */
-    rect_wait();
-    rect(80 * 340 + 6, 0, 0, 0, 80, 0, 400, 2, 0x0C, 0, 0x00);
-    rect_wait();
-    rect(80 * 40 + 6, 0, 0, 0, 80, 0, 2, 300, 0x0C, 0, 0x00);
-    rect_wait();
-    rect(80 * 40 + 6 + 49, 6, 0, 0, 80, 0, 2, 300, 0x0C, 0, 0x00);
-    rect_wait();
-    breg(0x13, 0x00); breg(0x14, 0x30); breg(0x15, 0);
-    rect(80 * 42 + 6 + 1, 0, 0, 0, 80, 0, 398, 18, 0x0C, 1, 0);           /* title bar: pattern */
-    rect_wait();
-    breg(0x11, 0);
-    rect(80 * 60 + 6, 0, 0, 0, 80, 0, 400, 1, 0x0C, 0, 0x00);             /* rule under the title */
-    rect_wait();
-    for (i = 0; i < 6; i++) {                                              /* icons, shifted by a bit each */
-        rect(80 * (80 + i * 12) + 10, (unsigned char)i, 0xA000, 0, 80, 1, 8, 8, 0x0E, 2, 0);
+    fillrect(80UL * 60 + 6, 0, 400, 1, 0x0C, 0x00);            /* rule under the title bar */
+    fillrect(80UL * 44 + 7, 1, 13, 13, 0x0C, 0x00);            /* close box: frame, then white */
+    fillrect(80UL * 45 + 7, 2, 11, 11, 0x0C, 0xFF);
+
+    for (i = 0; i < 6; i++) {                                  /* icons, each one bit further right */
+        rect(80UL * 80 + 8 + 4 * i, (unsigned char)i, ICON_ADDR, 0, 80, 1, 8, 8, 0x02, 2, 0);
         rect_wait();
     }
-    line(80 * 70 + 30, 0, 80, 120, 80, 0x08, 0x0C, 0xFF);                   /* lines */
+
+    /* the fan: from (96, 130), black lines (ROP C, constant 0) */
+    line(80UL * 130 + 12, 0, 80, 140, 0, 0x08, 0x0C, 0x00);    /* flat */
     rect_wait();
-    line(80 * 70 + 40, 0, -80, 120, 70, 0x08 | 0, 0x06, 0xFF);
+    line(80UL * 130 + 12, 0, 80, 140, 40, 0x08, 0x0C, 0x00);   /* shallow */
     rect_wait();
-    line(80 * 300 + 30, 0, 80, 120, 120, 0x08 | 0x10 | 4, 0x00, 0xFF);
+    line(80UL * 130 + 12, 0, 80, 120, 120, 0x08, 0x0C, 0x00);  /* 45 degrees */
     rect_wait();
-    rect(80 * 120 + 30, 0, 0, 0, 80, 0, 160, 80, 0x06, 0, 0xFF);           /* a selection: inverted */
+    line(80UL * 130 + 12, 0, 80, 120, 45, 0x18, 0x0C, 0x00);   /* steep (Y major) */
     rect_wait();
+    line(80UL * 130 + 12, 0, 80, 120, 0, 0x18, 0x0C, 0x00);    /* vertical */
+    rect_wait();
+    line(80UL * 320 + 37, 4, -80, 120, 100, 0x08, 0x0C, 0x00);        /* up and to the right */
+    rect_wait();
+    line(80UL * 300 + 52, 0, -80, 130, 90, 0x08 | 4, 0x0C, 0x00);     /* up and to the left (REVX) */
+    rect_wait();
+
+    fillrect(80UL * 250 + 32, 0, 140, 40, 0x06, 0xFF);         /* a selection: XOR inverts what is under it */
+}
+
+/* ---- the bounce: the window travels over the desktop, with its content ----
+ *
+ * Two screens in VRAM, BUF0 (the one of the power-on desktop) and BUF1, are shown one after the
+ * other by changing the bitmap base of layer 0 (L0_TILEBASE) at the VSYNC, so every picture shown
+ * is complete: a blit takes a few milliseconds, longer than the vertical blank, and drawing on the
+ * screen being scanned tears it.  One frame:
+ *
+ *   - in the screen that is not shown (the back one, which still has the window where it was two
+ *     frames ago) the blitter copies the window, with its shadow (WIN_W x WIN_H pixels), from the
+ *     screen that is shown to the new place, bit by bit (the shift of SBIT - DBIT);
+ *   - the part of the old place it does not cover is painted again with the 50% pattern, in two
+ *     strips (PHASE = the row of the screen where each strip starts);
+ *   - at the VSYNC the back screen becomes the one shown.
+ *
+ * The two screens do not overlap, so the copy always runs forwards (the overlapping, backward
+ * copy, REVX, is in [6]).  The step is odd on both axes, so the sum is even and the checkerboard
+ * of the two gray corners of the copied rectangle (beside the shadow) keeps its phase. */
+#define WIN_X0  48
+#define WIN_Y0  40
+#define WIN_W   406             /* 400 + the shadow */
+#define WIN_H   308             /* 302 + the shadow */
+#define STEP    3
+#define BUF0    0x00000UL
+#define BUF1    0x0A800UL       /* a multiple of 2 KB, above the pattern and the icon */
+
+static void wait_vsync(void)
+{
+    unsigned int n = 0;
+
+    V_ISR = 0x01;                               /* VSYNC: write 1 clears (polled, IEN not needed) */
+    while (!(V_ISR & 0x01))
+        if (++n == 0) return;                   /* no video clock: do not hang */
+}
+
+/* layer 0, bitmap at base (a multiple of 2 KB), 640 pixels wide */
+static void show(unsigned long base)
+{
+    V_L0TILE = (unsigned char)(((base >> 11) << 2) | 0x01);
+}
+
+static void fillpat(unsigned long base, int x, int y, unsigned int w, unsigned int h)
+{
+    if (!w || !h) return;
+    busy_wait();                                /* registers are ignored while BUSY */
+    breg(0x16, (unsigned char)(y & 7));
+    rect(base + 80UL * y + (x >> 3), (unsigned char)(x & 7), 0, 0, 80, 0, w, h, 0x0C, 1, 0);
+    rect_wait();
+}
+
+/* the window is at (px,py) in the screen "from" and at (qx,qy) in the screen "to": put it at
+ * (nx,ny) in "to" */
+static void draw_next(unsigned long from, unsigned long to, int px, int py, int qx, int qy,
+                      int nx, int ny)
+{
+    int ex = nx - qx, ey = ny - qy;
+    unsigned int ax = ex < 0 ? -ex : ex, ay = ey < 0 ? -ey : ey;
+
+    rect(to + 80UL * ny + (nx >> 3), (unsigned char)(nx & 7),
+         from + 80UL * py + (px >> 3), (unsigned char)(px & 7),
+         80, 80, WIN_W, WIN_H, 0x0C, 2, 0);
+    rect_wait();
+    /* the desktop uncovered: the rows above or below, then the columns at the side */
+    fillpat(to, qx, ey > 0 ? qy : ny + WIN_H, WIN_W, ay);
+    fillpat(to, ex > 0 ? qx : nx + WIN_W, ey > 0 ? ny : qy, ax, WIN_H - ay);
+}
+
+static void bounce(void)
+{
+    unsigned long front = BUF0, back = BUF1, t;
+    int x = WIN_X0, y = WIN_Y0;                 /* the window in the screen that is shown */
+    int qx = x, qy = y;                         /* the window in the other one */
+    int dx = STEP, dy = STEP, nx, ny;
+
+    rect(BUF1, 0, BUF0, 0, 80, 80, 640, 480, 0x0C, 2, 0);       /* two identical screens */
+    rect_wait();
+    while (kbhit()) cgetc();
+    while (!kbhit()) {
+        nx = x + dx;
+        ny = y + dy;
+        if (nx < 0 || nx > 640 - WIN_W) { dx = -dx; nx = x + dx; }      /* the sides: bounce */
+        if (ny < 0 || ny > 480 - WIN_H) { dy = -dy; ny = y + dy; }      /* top and bottom */
+        draw_next(front, back, x, y, qx, qy, nx, ny);
+        wait_vsync();
+        show(back);
+        t = front; front = back; back = t;
+        qx = x; qy = y;
+        x = nx; y = ny;
+    }
+    cgetc();
+    if (front != BUF0) {                        /* leave the picture where the card expects it */
+        rect(BUF0, 0, front, 0, 80, 80, 640, 480, 0x0C, 2, 0);
+        rect_wait();
+        wait_vsync();
+        show(BUF0);
+    }
 }
 
 int main(void)
@@ -595,8 +716,8 @@ int main(void)
 
     printf("\nPASS %u, FAIL %u\n", g_pass, g_fail);
     printf(g_fail ? "TEST FAILED\n" : "ALL TESTS PASSED\n");
-    printf("(a window scene is in the VEBRA window)\n");
+    printf("(the window bounces on the VEBRA screen)\n");
     printf("-- press a key --\n");
-    cgetc();
+    bounce();
     return g_fail != 0;
 }
