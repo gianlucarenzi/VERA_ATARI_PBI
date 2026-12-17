@@ -17,6 +17,7 @@ loader.lbl
 loader.map
 fixups.bin
 vera_pbi.map
+vebra_pbi.map
 vera_sys.map
 vera.lbl
 
@@ -77,6 +78,7 @@ vera_pbi.atr
 # VTM player build artifacts (rebuild with `make`/tools/vtm_compile.py)
 /TESTPLR.COM
 /TESTIRQ.COM
+/TESTBLIT.COM
 /TESTMEM.COM
 /TESTRMT.COM
 /RMTPLAY.COM
@@ -90,3 +92,4 @@ vera_pbi.atr
 __pycache__/
 *.pyc
 /vera_pbi_handler.o
+/vebra_pbi_handler.o

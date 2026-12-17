@@ -28,6 +28,12 @@ Per brevità:
 EMU=../atari800/src/atari800
 ```
 
+Lo stesso fork emula anche la **VEBRA** (Versatile Embedded Blitter Retro
+Adapter): la stessa scheda con il bitstream `blit-0.1` (`fpga-vera/blit-0.1`:
+schermo fisso 640×480 1 bpp, desktop grigio all'accensione, blitter 2D a
+`$D11B-$D11D`). È la stessa scheda PBI, avviata con `-vebra` al posto di
+`-verax16`: vedere [La scheda VEBRA](#la-scheda-vebra).
+
 # Prerequisiti
 
 ## Compilare l'emulatore
@@ -42,7 +48,8 @@ cd -
 
 L'emulazione della VERA è in `src/pbi_verax16.c` (registri, FX, audio, SPI)
 e `src/vera_video.c` (rendering). Senza `--enable-pbi-verax16` le opzioni
-`-verax16` non esistono.
+`-verax16` non esistono. La VEBRA non richiede altre opzioni: si compila con lo
+stesso `--enable-pbi-verax16` (il suo blitter è in `src/vebra_blit.c`).
 
 ## ROM del sistema operativo Atari
 
@@ -140,6 +147,18 @@ $EMU -xl -pal -nopatch -verax16 -verax16-rom vera_pbi_handler.rom \
 | `-verax16-debuglevel N` | livello di log (default 0) |
 | `-verax16-psg-volume N` | livello del PSG VERA in percento, 0-400 (default 100 = una voce forte come un canale POKEY a volume 15) |
 | `-verax16-sdcard F` | immagine SD grezza (per esempio da `dd`) esposta tramite la SPI della VERA |
+
+## Opzioni della scheda VEBRA
+
+| Opzione | Significato |
+|---|---|
+| `-vebra` | attiva la VEBRA al posto della VeraX16 (alias `--use-vebra`); con `-vebra` e `-verax16` insieme vince la VEBRA |
+| `-vebra-rom F` | ROM handler della VEBRA, per esempio `vebra_pbi_handler.rom` (default: nessuna; `VERAX16_ROM` non viene usata) |
+| `-vebra-pbi-id N`, `-vebra-config-ms N`, `-vebra-debuglevel N`, `-vebra-scale N`, `-vebra-renderer R`, `-vebra-sdcard F` | uguali a `-verax16-…` |
+
+Non c'è `-vebra-psg-volume`: il bitstream non ha audio. Nel file di
+configurazione `VEBRA_ROM` è la ROM della VEBRA; ogni altra chiave `VEBRA_X`
+è letta come `VERAX16_X`.
 
 ## Opzioni utili di atari800
 
@@ -248,6 +267,115 @@ $EMU -xl -pal -nopatch -netsio -verax16 -verax16-rom vera_pbi_handler.rom
 
 Dettagli in `README-fujinet.md`.
 
+# La scheda VEBRA
+
+La **VEBRA** è la stessa scheda (scheda PBI, FPGA a 25 MHz, registri a
+`$D100-$D11F`, bit di selezione `$80` di `$D1FF`) con il bitstream `blit-0.1`
+al posto della VERA 48.0.1. Per il software è una VERA con schermo fisso
+640×480 1 bpp, un desktop grigio dipinto all'accensione e un blitter;
+l'interfaccia di programmazione è in
+`Documentation/VERA-BLIT-0.1-Programmers-Reference.md`.
+
+Nell'emulatore è una *personalità* dello stesso dispositivo, non una seconda
+scheda: porte di indirizzo, VRAM, SPI/SD, interrupt di VSync e di riga, sprite,
+palette, latch PBI e RAMbo 256K sono quelli dell'emulazione della VeraX16. La
+finestra VERA ha il titolo **VEBRA [A8]**.
+
+## Avviarla
+
+```sh
+$EMU -xl -pal -nopatch -vebra -run TESTBLIT.COM
+$EMU -xl -pal -nopatch -vebra -vebra-rom vebra_pbi_handler.rom -run TESTBLIT.COM
+```
+
+- Di default non viene caricata nessuna ROM handler: quella della VeraX16
+  (`vera_pbi_handler.rom`) scrive testo sul layer 1 e coprirebbe il desktop,
+  quindi con `-vebra` `VERAX16_ROM` del file di configurazione **non** è
+  usata. Senza ROM la scheda è comunque selezionata e i suoi registri
+  rispondono (il Math Pack resta a `$D800`).
+- La ROM della VEBRA è `vebra_pbi_handler.rom` (`make vebra_pbi_handler.rom`,
+  sorgente `vebra_pbi_handler.s`), si dà con `-vebra-rom F` o `VEBRA_ROM=F`.
+  Come quella della VeraX16 non implementa nessuna funzione; all'avvio
+  aspetta la scheda e il desktop, poi vi disegna sopra un banner: un riquadro
+  bianco con testo nero 6×8 (nome, significato della sigla, e release,
+  interfaccia e capacità lette dalla scheda). Con una scheda che non ha un
+  bitstream blit, o senza scheda, fa solo tre beep.
+- Partire a freddo (un emulatore nuovo, oppure `-run`): il desktop viene
+  dipinto una sola volta, 2,3 ms dopo l'accensione, e `TESTBLIT` controlla lo
+  stato che lascia nei registri del blitter. Il tasto RESET dell'Atari non lo
+  ridipinge: la scheda ha solo il reset di accensione.
+- I test che usano audio, FX o il driver testuale (`TESTFX`, `TESTPLR`,
+  `TESTRMT`, `TEST*`) sono per la VeraX16.
+
+Che cosa vede di diverso il software rispetto alla VeraX16:
+
+| | VEBRA |
+|---|---|
+| Discovery | DCSEL 63 legge `'V',0,1,2`; DCSEL 62 legge `'B','L','I','T'`; DCSEL 61 legge interfaccia 1, capacità `$7F`, 23 registri (`vera_identify()`, `vera_detect_blit()` in `vera-tests/vera_detect.h`) |
+| `$D11B-$D11D` | la finestra del blitter (indice, dati, controllo/stato) al posto dei registri audio |
+| bit 3 di `IEN` / `ISR` | blit terminato (non AFLOW); si azzera scrivendo 1 |
+| `DC_VIDEO` | video spento finché il desktop non è dipinto, poi layer 0 e VGA (`$11`); maschera di scrittura `$73`; il modo 1 (VGA) è l'unica uscita, ogni altro modo è video spento |
+| FX | solo `FX_CTRL` (DCSEL 2, `$D109`): scritture trasparenti, hop a 16 bit, modo 4 bit |
+| Audio | nessuno: PSG, PCM e AFLOW non esistono, l'emulatore non produce suono VERA |
+| Sprite | il finder degli sprite impiega 3 clock per sprite invece di 1 |
+
+## TESTBLIT — blitter, desktop, discovery, interrupt
+
+```sh
+$EMU -xl -pal -nopatch -vebra -run TESTBLIT.COM
+```
+
+Si compila con `make TESTBLIT.COM` (standalone, senza `VERA.SYS`). Controlla i
+frame di discovery, il desktop e i registri che lascia, la finestra del
+blitter (maschere, indice), i riempimenti di rettangoli con ogni tipo di
+costante, il pattern 8×8, le copie con shift, lo scorrimento nei due versi,
+le linee rette e oblique, una lista di comandi, BUSY e ABORT, e l'interrupt di
+fine blit tramite l'hook `VIMIRQ` di `vera_irq.s`. Ogni sezione stampa il suo
+nome; un errore stampa il controllo e i valori. Risultato atteso:
+**PASS 86, FAIL 0**, in PAL e in NTSC. Alla fine il programma disegna una scena
+(una finestra con barra del titolo a pattern, linee e una selezione invertita)
+nella finestra VEBRA.
+
+## Che cosa modella l'emulazione, e che cosa no
+
+Il blitter è un port in C di `blitter.v` e `boot_desktop.v`, stato per stato
+(`src/vebra_blit.c`, senza header di atari800), non una riscrittura delle
+operazioni: dà lo stesso risultato per ogni operazione, usi sbagliati
+compresi (sovrapposizione nel verso sbagliato, `M > L` in una linea), e lo
+stesso numero di clock a 25 MHz dell'HDL, a meno di un clock.
+
+- **Tempo.** Il clock VERA a 25 MHz deriva dai cicli della CPU Atari. Il
+  motore avanza fino a *adesso* a ogni accesso a un registro VERA e a ogni
+  riga di raster VERA, quindi BUSY, l'indice e la VRAM sono esatti quando il
+  programma li guarda. Uno XOR 640×480 dura ~9,3 ms; il desktop 2,29 ms.
+- **Nessuna contesa sulla RAM.** Le durate sono quelle della sola macchina a
+  stati; sulla scheda la scansione video e la CPU si dividono la RAM e un blit
+  è di qualche percento più lento. Gli accessi di CPU e blitter non sono
+  intercalati dentro un clock.
+- **Interrupt.** Il bit 3 di ISR è esatto quando si legge; la linea IRQ verso
+  la CPU sale alla sincronizzazione successiva, al più una scanline Atari
+  (~63 µs) in ritardo.
+- **Immagine.** Ciò che scrive il blitter si vede dalla riga VERA successiva,
+  non a metà riga.
+- **Palette e attributi degli sprite.** La RAM sotto `$1FA00-$1FFFF` è
+  separata da quella che il video legge lì: la CPU scrive entrambe, il blitter
+  solo la RAM. L'emulatore ne tiene una copia ombra: le letture di `DATA0/1`
+  vengono dall'ombra, le scritture del blitter lì non cambiano palette né
+  sprite.
+- **Lista di comandi.** Durante una lista il registro indice mostra già il
+  valore finale; alla fine è uguale a quello della scheda.
+
+### Verificare il solo motore del blitter
+
+```sh
+cd ../atari800
+test/vebra/run.sh            # 8 semi × 2000 operazioni, più il desktop
+```
+
+Compila il motore con un harness su host e lo confronta con
+`fpga-vera/blit-0.1/test/blit_model.c` di questo repository (si cambia con
+`BLIT_MODEL`), operazione per operazione, scritture in RAM comprese.
+
 # Risoluzione dei problemi
 
 | Sintomo | Causa / rimedio |
@@ -258,3 +386,6 @@ Dettagli in `README-fujinet.md`.
 | VERA muta o molto bassa | aggiungere `-volume 100` o alzare `-verax16-psg-volume` |
 | Un file è sul disco ma il DOS non lo elenca, o "0 FREE SECTORS" | bug di `dir2atr`; ricompilare con `make`, che esegue `vera-tests/tools/fix_atr_vtoc.py` |
 | Errori SIO o velocità sbagliata in `TESTRIO` | manca `-nopatchall` |
+| `ERROR: no VEBRA (blit-0.1) card found.` | manca `-vebra` (oppure è stato usato `-verax16`) |
+| `FAIL [2] desktop` in `TESTBLIT` | l'emulatore non è partito a freddo: qualcosa ha già usato il blitter, o il programma è stato eseguito due volte; avviare un emulatore nuovo |
+| La finestra VEBRA mostra un banner di testo (`VERA MODULE FW`) | è stata data la ROM handler della VeraX16 con `-vebra-rom` o `VEBRA_ROM`; scrive testo sopra il desktop |

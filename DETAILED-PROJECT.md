@@ -72,6 +72,18 @@ Il nucleo dell'emulatore `atari800` è stato esteso per supportare la periferica
     *   **Configurazione:** Supporta argomenti CLI per abilitare la scheda (`-verax16`), specificare l'immagine ROM handler (`-verax16-rom`), collegare un'immagine scheda SD (`-verax16-sdcard`) e regolare il livello di log (`-verax16-debuglevel`).
 *   **Gestione del ciclo di vita:** Gestisce gli stati di accensione/reset, garantendo che la VRAM sia inizializzata e la scheda sia correttamente abilitata/disabilitata sul bus.
 
+### VEBRA (bitstream `fpga-vera/blit-0.1`)
+
+La VEBRA (Versatile Embedded Blitter Retro Adapter) è la stessa scheda PBI con il bitstream `blit-0.1`. Nell'emulatore è una *personalità* del dispositivo di `src/pbi_verax16.c`, non una seconda scheda: si attiva con `-vebra` (al posto di `-verax16`; con entrambi vince la VEBRA) e riusa porte di indirizzo, VRAM, SPI/SD, IRQ di VSync e di riga, sprite, palette, latch `$D1FF`, RAMbo e il rendering di `src/vera_video.c` (finestra "VEBRA [A8]"). Cambia ciò che il software vede:
+
+*   **Identità:** DCSEL 63 `'V',0,1,2`, DCSEL 62 `'B','L','I','T'`, DCSEL 61 interfaccia 1, capacità `$7F`, 23 registri.
+*   **Registri:** `$D11B-$D11D` sono la finestra del blitter (niente audio: PSG, PCM e AFLOW non esistono); bit 3 di IEN/ISR = blit terminato; `DC_VIDEO` con maschera `$73` e solo il modo 1 (VGA); di FX resta `FX_CTRL` (scritture trasparenti, hop 16 bit, modo 4 bit); desktop grigio dipinto dopo l'accensione (video spento finché non è finito, 2,29 ms).
+*   **Blitter:** `src/vebra_blit.c/.h` è un port in C, stato per stato, di `blitter.v` e `boot_desktop.v` (senza header di atari800). Gira in modo progressivo sulla base dei tempi a 25 MHz derivata dai cicli CPU, sincronizzato a ogni accesso ai registri VERA e a ogni riga di raster. Dà gli stessi risultati dell'HDL (usi sbagliati compresi) e lo stesso numero di clock a meno di uno.
+*   **RAM sotto palette e attributi sprite** (`$1FA00-$1FFFF`): copia ombra, perché il blitter scrive solo la RAM e la CPU scrive RAM e palette/attributi.
+*   **Approssimazioni note:** nessuna contesa sulla RAM tra video, CPU e blitter (un blit reale è di qualche percento più lento); IRQ di fine blit consegnato alla sincronizzazione successiva (al più una scanline Atari di ritardo); le scritture del blitter si vedono dalla riga VERA successiva; durante una lista l'indice `$1B` mostra già il valore finale.
+*   **ROM handler:** nessuna di default (quella della VeraX16 scrive testo sul layer 1 e coprirebbe il desktop); `-vebra-rom F` / `VEBRA_ROM`. La ROM minimale della VEBRA è `vebra_pbi_handler.s` (`make vebra_pbi_handler.rom`): nessuna funzione implementata, come `vera_pbi_handler.s`; l'INIT attende il desktop e disegna un banner 6×8 su fondo bianco con release, interfaccia e capacità lette dalla scheda.
+*   **Verifica:** `test/vebra/run.sh` in atari800 (motore contro `blit_model.c`, 8 semi × 2000 operazioni, più il desktop); confronto con il testbench HDL su 13 operazioni di benchmark e su casi di uso sbagliato; `TESTBLIT.COM` sull'emulatore (PASS 86, FAIL 0, PAL e NTSC). Dettagli e opzioni: `Documentation/EMULATOR-TESTS.it.md`.
+
 ## Coprocessore FX — Copertura completa registri (`src/pbi_verax16.c`)
 
 Il coprocessore VERA FX espone i propri registri agli indirizzi fisici `$D109–$D10C`, multiplexati dal campo `DCSEL` del registro `CTRL` (`$D105`). Tutti i banchi da DCSEL=2 a DCSEL=6 sono emulati con comportamento read/write completo.

@@ -37,7 +37,8 @@ riscritto.
 - Mouse con **forma cambiabile dal software**.
 - Stesso pinout, stessi 32 registri. Senza audio e senza NTSC (deciso).
 - **Documentazione dei registri ed emulazione (atari800, a2emu, VICE) vengono
-  dopo**, quando l'interfaccia e' stabile.
+  dopo**, quando l'interfaccia e' stabile. (Fatti: documentazione e atari800,
+  vedi "Emulatore atari800: VEBRA"; restano a2emu e VICE.)
 
 ## Stato di fpga-vera/blit-0.1 (2026-12-17)
 
@@ -186,8 +187,41 @@ Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
    puntatore, 2 byte); un cursore XOR richiede un'unita' dedicata.
 4. BitBlt con maschera a tre operandi, testo (stringhe) e rettangolo di
    contorno in un solo comando, se serviranno a GEOS (il chip e' al 98%).
-5. Poi: emulatori (atari800, a2emu, VICE) con il modello C, riscrittura di
-   `VERA.SYS` e del driver GEOS sulle funzioni di discovery nuove.
+5. Poi: emulatori a2emu e VICE con il modello C (atari800 e' fatto: sotto),
+   riscrittura di `VERA.SYS` e del driver GEOS sulle funzioni di discovery nuove.
+
+## Emulatore atari800: VEBRA (2026-12-17)
+
+La scheda blit-0.1 si chiama **VEBRA** (Versatile Embedded Blitter Retro Adapter).
+In `../atari800` (repo separato) e' una personalita' del dispositivo PBI VERA:
+`-vebra` al posto di `-verax16`, in modalita' PBI come l'originale. Dettagli,
+opzioni e approssimazioni: `Documentation/EMULATOR-TESTS.{it,en}.md` (sezione
+"La scheda VEBRA") e `DETAILED-PROJECT.md`.
+
+- atari800: `src/vebra_blit.c/.h` (motore del blitter, port stato per stato di
+  `blitter.v` + `boot_desktop.v`), modifiche in `src/pbi_verax16.c/.h`,
+  `src/vera_video.c` (titolo, finder sprite a 3 clock), `src/Makefile.am`;
+  `test/vebra/run.sh` (motore contro `blit_model.c`).
+- Qui: `vera-tests/test_blit.c` -> `make TESTBLIT.COM` (PASS 86, FAIL 0 su
+  `-xl -pal -nopatch -vebra -run TESTBLIT.COM`, anche NTSC).
+- Nessuna ROM handler di default: quella VeraX16 scrive testo sul layer 1 e
+  copre il desktop (`VERAX16_ROM` non e' usata con `-vebra`). ROM minimale per
+  la VEBRA: `vebra_pbi_handler.s` -> `make vebra_pbi_handler.rom` (1296 byte
+  usati su 2048), da dare con `-vebra-rom`. Come `vera_pbi_handler.s` non
+  implementa funzioni (vettori CIO su `NONEED`, nome device `B`: scelta confermata
+  dall'utente "per ora", si cambia in una riga dell'header); l'INIT aspetta
+  la scheda e il desktop (BUSY), controlla `'BLIT'` (DCSEL 62) e disegna un
+  banner (riquadro bianco con cornice, testo 6x8 a passo 6 pixel come flusso di
+  bit, release/interfaccia/capacita' lette dalla scheda); senza VEBRA fa tre
+  beep. Possibili estensioni (non scritte): tabella di salti per FILL/COPY/LINE,
+  hook IRQ su VIMIRQ, ridisegno del desktop.
+- Il motore e' esatto rispetto all'HDL a meno di 1 clock (13 benchmark) e i casi
+  di uso sbagliato coincidono (testbench HDL, 6 semi con contese diverse).
+  Approssimazioni: niente contesa sulla RAM, IRQ di fine blit in ritardo di al
+  piu' una scanline Atari, scritture del blitter visibili dalla riga VERA dopo.
+- Prove di emulatore: su Xvfb (`DISPLAY=:99`), non sul display dell'utente;
+  se si usa il display reale: finestra emulatore in alto a sinistra, VERA in
+  basso a destra con wmctrl nello stesso comando di lancio, sempre `-nopatch`.
 
 ## Comandi
 
