@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-17 (blitter 1 bpp fatto e provato in simulazione).
+Ultimo aggiornamento: 2026-12-17 (blitter 1 bpp fatto e verificato; build e test ora scelgono da soli la toolchain, Debian 11 e 13).
 
 ## Progetti in questo repo
 
@@ -226,18 +226,50 @@ opzioni e approssimazioni: `Documentation/EMULATOR-TESTS.{it,en}.md` (sezione
 ## Comandi
 
     cd fpga-vera/blit-0.1
-    ./build.sh                         # sintesi + place&route (~45 s), rifiuta Fmax < MIN_FMAX (28,0)
+    ./build.sh                         # sintesi + place&route (da pochi minuti a ~15 secondo macchina e carico), rifiuta Fmax < MIN_FMAX (28,0); sceglie da solo la toolchain
     test/run.sh                        # tutti i test (top: ~4 min); anche: ... | blit | layers
     python3 -I check_pins.py           # controllo hardware immutato
     test/gatelevel.sh                  # dopo ./build.sh: il netlist sintetizzato (out/blit.json) con tb_top_smoke; lento
 
 Strumenti: `yosys`, `nextpnr-ice40`, `icepack`, `iverilog`, `python3`, un
 compilatore C per il modello. Non serve Lattice Radiant.
-**Su questa macchina (Debian 11) `yosys` di sistema e' lo 0.9 (vecchio, flusso di
-sintesi diverso)**: usare la toolchain recente con
-`source ~/oss-cad-suite/environment` prima di `./build.sh` (Yosys 0.57, nextpnr
-0.9). Con un'altra toolchain LC e timing cambiano (vedi sopra), e `MIN_FMAX`
-puo' far rifiutare la build.
+
+### Due computer, due toolset
+
+Il progetto rimbalza tra il computer dell'ufficio (Debian 11) e un computer
+con Debian 13. **Non si carica piu' a mano l'ambiente**: `build.sh` e
+`test/gatelevel.sh` chiamano `fpga-vera/blit-0.1/toolchain.sh`, che sceglie:
+
+1. `TOOLCHAIN=system`: gli strumenti nel PATH, qualunque versione (avvisa solo);
+2. `OSS_CAD_SUITE=DIR`: quella cartella (deve avere il file `environment`);
+3. `~/oss-cad-suite` se c'e' il suo `environment` (la toolchain di riferimento);
+4. altrimenti gli strumenti di sistema, se Yosys >= 0.30 (`MIN_YOSYS`); se e'
+   piu' vecchio si ferma e dice cosa installare (oss-cad-suite, release
+   `linux-x64` di YosysHQ/oss-cad-suite-build, in `~/oss-cad-suite`).
+
+`sh toolchain.sh` stampa cosa userebbe. `build.sh` lascia in `out/blit.toolchain`
+con quale toolchain e' stato fatto `out/blit.bin`.
+
+| | oss-cad-suite (ufficio, Debian 11) | di sistema (Debian 13) |
+| --- | --- | --- |
+| Yosys / nextpnr-ice40 | 0.57 / 0.9 (quello di sistema, 0.9, e' troppo vecchio) | 0.52 / 0.7 |
+| LC su 5280 | 5142 | 5141 |
+| Fmax (clock 25,0) | 31,8 MHz; peggiore di 24 seed 29,6 | 30,79 MHz, un seed solo |
+| Test e gate-level | passano | passano (RTL, build, gate-level: 2026-12-17) |
+
+- I due bitstream **non sono identici** (piazzamento diverso). Entrambi chiudono a
+  25 MHz e superano `MIN_FMAX`, ma il peggiore su 24 seed e' misurato solo con
+  oss-cad-suite: per la prima prova su una scheda reale usare un `blit.bin`
+  fatto con la toolchain di riferimento (vedi `out/blit.toolchain`), o misurare
+  i seed anche con quella di sistema (`NEXTPNR_ARGS="--seed N"`).
+- `test/run.sh` non usa Yosys: solo `iverilog`, `cc`, `python3` (qui: Icarus 12.0,
+  gcc 14, Python 3.13; cc65/ca65 2.19, e `vebra_pbi_handler.rom` rifatta qui e'
+  identica byte per byte a quella committata). **Da annotare dall'ufficio**:
+  `sh fpga-vera/blit-0.1/toolchain.sh; iverilog -V | head -1; cc --version | head -1; ca65 --version`.
+- Il ramo oss-cad-suite di `toolchain.sh` e' stato provato qui solo con una
+  finta cartella (selezione, ricaricamento sotto bash, Yosys vecchio rifiutato,
+  `TOOLCHAIN=system`): con quella vera, sull'ufficio, va confermato alla prima
+  `./build.sh` (se `environment` non mette `yosys` nel PATH, lo script aggiunge `bin/`).
 
 ## Trappole note
 

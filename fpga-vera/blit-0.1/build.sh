@@ -3,6 +3,8 @@
 # (Yosys, nextpnr-ice40, icepack).  No Lattice Radiant needed.
 #
 # Usage:   ./build.sh
+# Toolchain: picked by toolchain.sh (oss-cad-suite in ~/oss-cad-suite if there, else the system
+#          tools if Yosys is recent enough); TOOLCHAIN=system forces PATH, OSS_CAD_SUITE=DIR another suite.
 # Env:     NEXTPNR_ARGS   extra nextpnr arguments, e.g. "--seed 7"
 #                         or "--timing-allow-fail" (never flash such a build)
 #          MIN_FMAX       minimum Fmax in MHz that nextpnr must report (default 28.0:
@@ -14,6 +16,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/out
 mkdir -p "$OUT"
 N=$OUT/blit
+
+# Which Yosys / nextpnr (the office has Debian 11, the other computer Debian 13: see toolchain.sh)
+. "$HERE/toolchain.sh"
+printf 'toolchain: %s\n' "$TC_DESC" > "$N.toolchain"
 
 # Golden rule: pins and top ports must be those of the original VERA module.
 python3 -I "$HERE/check_pins.py"
@@ -43,8 +49,9 @@ grep -E 'ICESTORM_(LC|RAM|SPRAM|DSP)|Max frequency' "$N.nextpnr.log" | tail -8
 if [ -z "$FMAX" ] || ! awk -v f="$FMAX" -v m="$MIN_FMAX" 'BEGIN { exit !(f >= m) }'; then
     rm -f "$N.asc"
     echo "Fmax ${FMAX:-?} MHz is below the required margin ($MIN_FMAX MHz for a 25.0 MHz clock): no bitstream written"
-    echo "(try NEXTPNR_ARGS=\"--seed N\", or shorten the critical path: see HANDOFF.md)"
+    echo "(try NEXTPNR_ARGS=\"--seed N\", or shorten the critical path: see HANDOFF.md; the Fmax depends on the toolchain)"
     exit 1
 fi
 icepack "$N.asc" "$N.bin"
+echo "Fmax $FMAX MHz, built with: $TC_DESC" | tee -a "$N.toolchain"
 ls -l "$N.bin"

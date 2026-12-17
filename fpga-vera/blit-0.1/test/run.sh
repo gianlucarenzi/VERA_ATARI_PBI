@@ -10,6 +10,11 @@ mkdir -p "$OUT"
 trap 'rm -rf "$OUT"' EXIT
 WHAT=${1:-all}
 
+# no FPGA toolchain here: only Icarus Verilog, a C compiler and Python (same on Debian 11 and 13)
+for t in iverilog vvp cc python3; do
+    command -v "$t" >/dev/null 2>&1 || { echo "test/run.sh: $t not found (apt install iverilog gcc python3)"; exit 1; }
+done
+
 python3 -I "$HERE/../check_pins.py"
 
 if [ "$WHAT" = all ] || [ "$WHAT" = i2s ]; then

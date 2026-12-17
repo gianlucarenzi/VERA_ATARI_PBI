@@ -222,6 +222,13 @@ L'interrupt "blit finito" e' ISR bit 3 (abilitato da IEN bit 3, azzerato scriven
     test/run.sh         # tutti i test (Icarus Verilog); anche: i2s | addr | top | sprites | blit | layers
     test/gatelevel.sh   # dopo ./build.sh: il netlist sintetizzato con lo smoke test `top` (lento)
 
+La toolchain la sceglie `toolchain.sh` (chiamato da `build.sh` e `gatelevel.sh`):
+`~/oss-cad-suite` se c'e' (riferimento: Yosys 0.57, nextpnr 0.9), altrimenti gli
+strumenti di sistema se Yosys >= 0.30 (provati: 0.52 con nextpnr 0.7 su Debian 13);
+`TOOLCHAIN=system` forza il PATH, `OSS_CAD_SUITE=DIR` un'altra cartella. Un Yosys
+vecchio (lo 0.9 di Debian 11) viene rifiutato. `out/blit.toolchain` dice con
+quale e' stato fatto `out/blit.bin`.
+
 `NEXTPNR_ARGS="--seed 7" ./build.sh` per altri esiti di placement.
 Non viene scritto nessun `.bin` se il timing a 25 MHz non e' rispettato **o se
 l'Fmax di nextpnr e' sotto `MIN_FMAX`** (28,0 MHz di default: margine del 12%
@@ -277,8 +284,10 @@ Test (`test/`):
 
 ## Stato (2026-12-17)
 
-Sintesi e place and route con la toolchain di `~/oss-cad-suite` (Yosys 0.57,
-nextpnr 0.9; il `yosys` di sistema, 0.9, e' troppo vecchio: non usarlo):
+Sintesi e place and route con la toolchain di riferimento `~/oss-cad-suite` (Yosys 0.57,
+nextpnr 0.9; il `yosys` di sistema di Debian 11, 0.9, e' troppo vecchio e `toolchain.sh` lo rifiuta).
+Con gli strumenti di sistema di Debian 13 (Yosys 0.52, nextpnr 0.7) lo stesso sorgente da
+5141 LC e 30,79 MHz (un seed): stesso esito, bitstream diverso.
 
 | Risorsa | Con il blitter | Senza (commit `579fca5`, stessa toolchain) |
 | --- | --- | --- |
