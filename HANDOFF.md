@@ -116,10 +116,23 @@ Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
 - Il modello di simulazione `main_ram.v` (ramo Icarus) non scriveva la meta' alta
   della VRAM (indice a 15 bit su un array da 16384): corretto. Il ramo
   sintetizzabile era gia' giusto.
+- **Scrivania all'accensione (richiesta dell'utente, 2026-12-17)**: dopo il reset la
+  scheda mostra uno schermo grigio 50% in stile Macintosh System 6/7
+  (scacchiera) a 640x480 1 bpp, in VRAM `$0000-$95FF`, senza software. La
+  risoluzione NON cambia (per ora); l'alternativa 320x240 2 bpp con quattro
+  grigi (19.200 byte, la meta') non e' stata fatta. `boot_desktop.v` fa le
+  scritture di una CPU alla finestra del blitter (due riempimenti, `$AA` righe
+  pari e `$55` righe dispari, ~2,4 ms), poi `top.v` accende layer 0 e VGA; i
+  registri `L0_CONFIG`/`L0_TILEBASE` partono come bitmap 1 bpp 640. Mentre
+  dipinge, BUSY di `$1D` = 1 e le scritture della CPU al blitter sono
+  ignorate; nessun IRQ di fine blit. Build 1 (`'V',0,1,1`), caps bit 4
+  (`VERA_BLIT_CAP_DESKTOP`). Il software deve aspettare BUSY prima di scrivere
+  in VRAM `$0000-$95FF` (i test `sprites` e `top` lo fanno). Dettagli: README,
+  "Scrivania all'accensione". Non ancora provata su scheda.
 - **Timing (richiesta esplicita dell'utente: 25,0 MHz SEMPRE)**: con la toolchain di
-  `~/oss-cad-suite` (Yosys 0.57, nextpnr 0.9) il progetto ha 4921 LC su 5280 (93%)
-  e chiude a **31,2 MHz** con il `build.sh` standard; su 24 seed il peggiore e'
-  **29,5 MHz** (+18% sui 25,0), il migliore 32,6. `build.sh` rifiuta una build
+  `~/oss-cad-suite` (Yosys 0.57, nextpnr 0.9) il progetto ha 4956 LC su 5280 (94%)
+  e chiude a **31,9 MHz** con il `build.sh` standard; su 24 seed il peggiore e'
+  **29,8 MHz** (+19% sui 25,0), il migliore 32,8 (misurato con la scrivania). `build.sh` rifiuta una build
   sotto `MIN_FMAX` (28,0 MHz). Partenza: 25,5 MHz con il blitter (2% di margine,
   un seed su sei sotto 25). Interventi, tutti con i test invariati:
   registro sul pixel mescolato del composer + sincronismi ritardati di un clock

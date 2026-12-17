@@ -40,6 +40,18 @@ module tb_sprites;
         end
     endtask
 
+    reg [7:0] got;
+    task bus_read(input [4:0] addr);
+        begin
+            a = addr; drive = 0; cs_n = 0; wr_n = 1; rd_n = 1;
+            #50 rd_n = 0;
+            #250 got = d;
+            #30 rd_n = 1;
+            #10 cs_n = 1;
+            #2300;
+        end
+    endtask
+
     // ADDR0 = addr, increment 1
     task set_addr0(input [16:0] addr);
         begin
@@ -95,8 +107,15 @@ module tb_sprites;
     end
 
     integer i;
+    integer tb;
     initial begin
         #20000;
+
+        // the power-on desktop is painted into VRAM $0000-$95FF by the blitter (BUSY of $1D):
+        // the CPU waits for it before it puts sprite graphics there
+        got = 8'h80; tb = 0;
+        while (got[7] && tb < 3000) begin bus_read(5'h1D); tb = tb + 1; end
+        if (got[7]) $display("FAIL sprites: the power-on desktop is never done");
 
         // sprite graphics: 2 KB of a varied 4 bpp pattern at $2000 (no empty nibbles only)
         set_addr0(17'h02000);

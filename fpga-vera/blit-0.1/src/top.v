@@ -11,11 +11,14 @@
 //                                         built in, number of blitter registers
 `define VERSION_MAJOR 8'd0
 `define VERSION_MINOR 8'd1
-`define VERSION_BUILD 8'd0
+`define VERSION_BUILD 8'd1
 `define BLIT_IFACE    8'd1
 // caps: bit 0 blitter, bit 1 8x8 pattern source, bit 2 copy with shift / ROP / REVX,
-//       bit 3 blit-done interrupt (IEN / ISR bit 3)
-`define BLIT_CAPS     8'h0F
+//       bit 3 blit-done interrupt (IEN / ISR bit 3),
+//       bit 4 power-on desktop: after reset the VRAM $0000-$95FF holds a 50% gray
+//             (checkerboard) 640x480 1 bpp bitmap, layer 0 and the VGA output are on
+//             (see boot_desktop.v); BUSY of $1D stays set until it is painted
+`define BLIT_CAPS     8'h1F
 `define BLIT_NREGS    8'd23
 
 module top(
@@ -157,10 +160,17 @@ module top(
     wire       spi_busy;
     wire [7:0] spi_rxdata;
 
+    // power-on desktop (boot_desktop.v): plays the CPU writes to the blitter window after reset
+    wire        boot_wr, boot_active, boot_finish;
+    wire  [4:0] boot_addr;
+    wire  [7:0] boot_data;
+    reg         dc_video_written_r;      // the CPU has written DC_VIDEO since reset
+
     wire  [7:0] blt_rd_index;
     wire  [7:0] blt_rd_data;
     wire  [7:0] blt_rd_status;
-    wire        blt_done;
+    wire        blt_done_raw;
+    wire        blt_done = blt_done_raw && !boot_active;   // no interrupt for the desktop blits
 
     reg [7:0] rddata;
     always @* case (extbus_a)
@@ -234,7 +244,7 @@ module top(
         // $1B-$1D were AUDIO_CTRL / AUDIO_RATE / AUDIO_DATA: now the blitter window
         5'h1B: rddata = blt_rd_index;
         5'h1C: rddata = blt_rd_data;
-        5'h1D: rddata = blt_rd_status;
+        5'h1D: rddata = {blt_rd_status[7] | boot_active, blt_rd_status[6:0]};
 
         5'h1E: rddata = spi_rxdata;
         5'h1F: rddata = {spi_busy, 4'b0, spi_autotx_r, spi_slow_r, spi_select_r};
@@ -356,6 +366,11 @@ module top(
             l1_enabled_next          = write_data[5];
             l0_enabled_next          = write_data[4];
             video_output_mode_next   = write_data[1:0];
+        end
+        // power-on desktop painted: show it, unless the CPU already set DC_VIDEO itself
+        if (boot_finish && !dc_video_written_r && !(do_write && access_addr == 5'h09 && dc_select_r == 0)) begin
+            l0_enabled_next        = 1'b1;
+            video_output_mode_next = 2'b01;
         end
         if (do_write && access_addr == 5'h09 && dc_select_r == 1) begin
             dc_active_hstart_next[9:2] = write_data;
@@ -490,6 +505,11 @@ module top(
     end
 
     always @(posedge clk or posedge reset) begin
+        if (reset) dc_video_written_r <= 1'b0;
+        else if (do_write && access_addr == 5'h09 && dc_select_r == 0) dc_video_written_r <= 1'b1;
+    end
+
+    always @(posedge clk or posedge reset) begin
         if (reset) begin
             vram_addr_select_r            <= 0;
             dc_select_r                   <= 0;
@@ -506,10 +526,10 @@ module top(
             dc_active_vstart_r            <= 9'd0;
             dc_active_vstop_r             <= 9'd480;
             l0_color_depth_r              <= 0;
-            l0_bitmap_mode_r              <= 0;
+            l0_bitmap_mode_r              <= 1;     // power-on: 640x480 1 bpp bitmap at VRAM 0
             l0_attr_mode_r                <= 0;
             l0_tile_height_r              <= 0;
-            l0_tile_width_r               <= 0;
+            l0_tile_width_r               <= 1;
             l0_map_height_r               <= 0;
             l0_map_width_r                <= 0;
             l0_map_baseaddr_r             <= 0;
@@ -704,18 +724,35 @@ module top(
     //////////////////////////////////////////////////////////////////////////
     // Blitter (registers $1B-$1D)
     //////////////////////////////////////////////////////////////////////////
+    // The CPU window is closed while the power-on desktop is painted; the desktop writes the
+    // registers through the same port.
+    boot_desktop boot_desktop(
+        .clk(clk),
+        .rst(reset),
+        .blt_busy(blt_rd_status[7]),
+        .wr(boot_wr),
+        .addr(boot_addr),
+        .data(boot_data),
+        .active(boot_active),
+        .finish(boot_finish));
+
+    wire       blt_do_write    = boot_wr || (do_write && !boot_active);
+    wire       blt_do_read     = do_read && !boot_active;
+    wire [4:0] blt_access_addr = boot_wr ? boot_addr : access_addr;
+    wire [7:0] blt_write_data  = boot_wr ? boot_data : write_data;
+
     blitter blitter(
         .clk(clk),
         .rst(reset),
 
-        .do_write(do_write),
-        .do_read(do_read),
-        .access_addr(access_addr),
-        .write_data(write_data),
+        .do_write(blt_do_write),
+        .do_read(blt_do_read),
+        .access_addr(blt_access_addr),
+        .write_data(blt_write_data),
         .rd_index(blt_rd_index),
         .rd_data(blt_rd_data),
         .rd_status(blt_rd_status),
-        .done_pulse(blt_done),
+        .done_pulse(blt_done_raw),
 
         .bus_addr(blt_addr),
         .bus_strobe(blt_strobe),

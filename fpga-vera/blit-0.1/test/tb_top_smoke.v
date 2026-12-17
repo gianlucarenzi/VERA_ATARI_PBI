@@ -4,6 +4,8 @@
 //   - VRAM write / read back through DATA0 and DATA1, both with auto-increment
 //   - vertical blank interrupt (IEN / ISR / extbus_irq_n)
 //   - a 640x480 1 bpp bitmap on layer 0 shown on the VGA pins
+//   - the power-on desktop: BUSY while it is painted, then 50% gray (checkerboard) in VRAM
+//     and on the VGA pins with no CPU access to the video registers
 // Bus cycles are spaced like back-to-back STA/LDA instructions at 1.79 MHz
 // (>= 4 CPU cycles = 2.2 us), the fastest the Atari can access the card.
 `timescale 1ns/1ps
@@ -28,7 +30,7 @@ module tb_top_smoke;
         .audio_lrck(audio_lrck), .audio_bck(audio_bck), .audio_data(audio_data));
 
     integer errors = 0;
-    reg [7:0] got;
+    reg [7:0] got, beyond;
 
     task bus_write(input [4:0] addr, input [7:0] data);
         begin
@@ -105,15 +107,48 @@ module tb_top_smoke;
     reg [639:0] want0, want1, want2;
     integer t;
 
+    // two lines of the VGA picture of the next frame (same timing as the capture above)
+    reg [639:0] g0, g1;
+    reg         gpv;
+    integer     gc, grel, gln, gpx;
+    task grab_lines;
+        begin
+            g0 = 0; g1 = 0;
+            gpv = vga_vsync;
+            gc = -1;
+            while (gc < 0) begin
+                @(negedge clk25);
+                if (gpv === 1'b0 && vga_vsync === 1'b1) gc = 0;
+                gpv = vga_vsync;
+            end
+            while (gc < 33 * 800 + 2 * 800) begin
+                grel = gc - 33 * 800;
+                if (grel >= 0) begin
+                    gln = grel / 800; gpx = grel % 800;
+                    if (gpx < 640) begin
+                        if (gln == 0) g0[gpx] = vga_r[3]; else g1[gpx] = vga_r[3];
+                    end
+                end
+                @(negedge clk25); gc = gc + 1;
+            end
+        end
+    endtask
+
     initial begin
         #20000;   // power-on reset (128 clocks) long done
+
+        // ---- power-on desktop: the blitter is busy painting it (about 2.4 ms), video still off
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h96); bus_write(5'h02, 8'h10);   // ADDR0 = $9600, increment 1
+        bus_read(5'h03); beyond = got;     // the first byte after the bitmap: the desktop must not touch it
+        bus_read(5'h1D); expect_bits("BUSY while the desktop is painted", 8'h80, 8'h80);
+        bus_read(5'h09); expect8("DC_VIDEO before the desktop is done", 8'h00);
 
         // ---- identity: DCSEL = 63
         bus_write(5'h05, 8'h7E);
         bus_read(5'h09); expect8("ID[0] 'V'", 8'h56);
         bus_read(5'h0A); expect8("ID major", 8'h00);
         bus_read(5'h0B); expect8("ID minor", 8'h01);
-        bus_read(5'h0C); expect8("ID build", 8'h00);
+        bus_read(5'h0C); expect8("ID build", 8'h01);
         // DCSEL 62: bitstream family 'BLIT' (a stock VERA reads 'V',major,minor,build here)
         bus_write(5'h05, 8'h7C);
         bus_read(5'h09); expect8("FAMILY[0] 'B'", 8'h42);
@@ -123,10 +158,37 @@ module tb_top_smoke;
         // DCSEL 61: blitter interface version, capabilities, number of registers
         bus_write(5'h05, 8'h7A);
         bus_read(5'h09); expect8("BLT iface", 8'h01);
-        bus_read(5'h0A); expect8("BLT caps", 8'h0F);
+        bus_read(5'h0A); expect8("BLT caps", 8'h1F);
         bus_read(5'h0B); expect8("BLT nregs", 8'd23);
         bus_read(5'h0C); expect8("BLT reserved", 8'h00);
         bus_write(5'h05, 8'h00);
+
+        // ---- power-on desktop done: BUSY clears, layer 0 and VGA are on, the bitmap is a checkerboard
+        t = 0; got = 8'h80;
+        while (got[7] && t < 3000) begin bus_read(5'h1D); t = t + 1; end
+        if (got[7]) begin errors = errors + 1; $display("FAIL: the power-on desktop is not done after 8 ms"); end
+        bus_read(5'h09); expect8("DC_VIDEO after the desktop (layer 0, VGA)", 8'h11);
+        bus_read(5'h0D); expect8("L0_CONFIG at power-on (1 bpp bitmap)", 8'h04);
+        bus_read(5'h0F); expect8("L0_TILEBASE at power-on (640 wide, VRAM 0)", 8'h01);
+        bus_read(5'h07); expect_bits("no blit-done interrupt for the desktop", 8'h08, 8'h00);
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h00); bus_write(5'h02, 8'h10);   // ADDR0 = 0, increment 1
+        bus_read(5'h03); expect8("desktop row 0 byte 0", 8'hAA);
+        bus_write(5'h00, 8'h4F);                                                      // ADDR0 = 79
+        bus_read(5'h03); expect8("desktop row 0 byte 79", 8'hAA);
+        bus_read(5'h03); expect8("desktop row 1 byte 0", 8'h55);
+        bus_write(5'h00, 8'hA0);                                                      // ADDR0 = 160
+        bus_read(5'h03); expect8("desktop row 2 byte 0", 8'hAA);
+        bus_write(5'h00, 8'hFE); bus_write(5'h01, 8'h95);                             // ADDR0 = $95FE
+        bus_read(5'h03); expect8("desktop row 479 byte 78", 8'h55);
+        bus_read(5'h03); expect8("desktop row 479 byte 79", 8'h55);
+        bus_read(5'h03); expect8("VRAM after the desktop untouched", beyond);
+        grab_lines;
+        for (i = 0; i < 640; i = i + 1) begin
+            want0[i] = (i % 2 == 0);          // row 0: $AA
+            want1[i] = (i % 2 == 1);          // row 1: $55
+        end
+        if (g0 !== want0) begin errors = errors + 1; $display("FAIL: desktop VGA line 0 differs: %h", g0); end
+        if (g1 !== want1) begin errors = errors + 1; $display("FAIL: desktop VGA line 1 differs: %h", g1); end
 
         // ---- blitter through the bus window $1B-$1D: fill 20x2 pixels at $2000, bit offset 3
         bus_write(5'h1B, 8'h00);                                          // index 0, auto-increment
@@ -153,14 +215,17 @@ module tb_top_smoke;
         bus_write(5'h1B, 8'h03); bus_read(5'h1C); expect8("BLT DBIT read back", 8'h03);
         bus_read(5'h1C); expect8("BLT SRC[7:0] (auto-increment on read)", 8'h00);
         bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h20); bus_write(5'h02, 8'h10);   // ADDR0 = $2000, increment 1
-        bus_read(5'h03); expect8("blit row 0 byte 0", 8'h1F);
+        // the area holds the desktop (row 102 = $AA, row 103 = $55): the fill covers bits 4..0 of
+        // byte 0, bytes 1, and bits 7..1 of byte 2; the other pixels keep the desktop
+        bus_read(5'h03); expect8("blit row 0 byte 0", 8'hBF);
         bus_read(5'h03); expect8("blit row 0 byte 1", 8'hFF);
         bus_read(5'h03); expect8("blit row 0 byte 2", 8'hFE);
-        bus_read(5'h03); expect8("blit row 0 byte 3 untouched", 8'h00);
+        bus_read(5'h03); expect8("blit row 0 byte 3 untouched", 8'hAA);
         bus_write(5'h00, 8'h50); bus_write(5'h01, 8'h20);                            // ADDR0 = $2050
-        bus_read(5'h03); expect8("blit row 1 byte 0", 8'h1F);
+        bus_read(5'h03); expect8("blit row 1 byte 0", 8'h5F);
         bus_read(5'h03); expect8("blit row 1 byte 1", 8'hFF);
-        bus_read(5'h03); expect8("blit row 1 byte 2", 8'hFE);
+        bus_read(5'h03); expect8("blit row 1 byte 2", 8'hFF);
+        bus_read(5'h03); expect8("blit row 1 byte 3 untouched", 8'h55);
 
         // ---- layer 0 registers read back
         bus_write(5'h0D, 8'h04); bus_read(5'h0D); expect8("L0_CONFIG", 8'h04);
@@ -215,7 +280,7 @@ module tb_top_smoke;
         if (line_px[2] !== want2) begin errors = errors + 1; $display("FAIL: VGA line 2 (0xF0 pattern) differs: %h", line_px[2]); end
         if (hs_frame != 525) begin errors = errors + 1; $display("FAIL: %0d hsync pulses in a frame, wanted 525", hs_frame); end
 
-        if (errors == 0) $display("PASS top smoke: identity, registers, blitter window and IRQ, VRAM, VSYNC IRQ, 640x480 1bpp on VGA (525 lines per frame)");
+        if (errors == 0) $display("PASS top smoke: identity, registers, power-on desktop, blitter window and IRQ, VRAM, VSYNC IRQ, 640x480 1bpp on VGA (525 lines per frame)");
         else             $display("FAIL top smoke: %0d errors", errors);
         $finish;
     end

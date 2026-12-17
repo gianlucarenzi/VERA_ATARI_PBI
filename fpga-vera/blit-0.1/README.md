@@ -38,15 +38,16 @@ indirizzo di ADDR0/ADDR1. Registri: stessi 32 indirizzi.
 | `$0C` con DCSEL 2 (moltiplicatore, accumulo, incremento cache) e `$0A` con DCSEL 2 bit 0 (poligoni a 2 bit) | Nessun effetto. |
 | DCSEL 6 (accesso alla cache) | Nessun effetto. |
 | FX_CTRL bit 1..0 (modo ADDR1: line draw, poligoni, affine) | Ignorati, leggono 0: ADDR1 e' sempre in modo normale. |
-| `$09`-`$0C` con DCSEL 3, 4, 5 (posizioni, incrementi, tile base, mappa, clip) | Nessun effetto; leggono come ogni DCSEL >= 2 non usato (identita' `V`, 0, 1, 0). Era DCSEL 5 a restituire le lunghezze di riempimento: ora non piu'. |
+| `$09`-`$0C` con DCSEL 3, 4, 5 (posizioni, incrementi, tile base, mappa, clip) | Nessun effetto; leggono come ogni DCSEL >= 2 non usato (identita' `V`, 0, 1, 1). Era DCSEL 5 a restituire le lunghezze di riempimento: ora non piu'. |
 | `$0A` con DCSEL 2 (tile base, clip) e `$0B` con DCSEL 2 (map size) | Nessun effetto. |
 | Ricerca degli sprite (`sprite_renderer.v`) | 3 clock per sprite invece di 1: indirizzo da registro, poi confronto di riga registrato (`hit_r`), poi decisione. Serve a far chiudere il timing; l'immagine e' identica (test `sprites`), cambia solo il momento in cui uno sprite viene trovato nella riga. Su 128 sprite vuoti la ricerca costa 384 clock invece di 128, dentro il budget di 798 clock a riga. |
 | VRAM `$1F9C0-$1F9FF` (era il PSG) | VRAM normale: nibble, 4 bit e trasparenza valgono anche li'. |
 | Scritture a 32 bit (clear / scroll con la cache) | Non esistono piu': ogni scrittura e' un byte (o un nibble). |
 | Uscita video (`composer.v`, `video_vga.v`) | Un registro in piu' sul pixel mescolato (`display_data`) e sincronismi ritardati di un clock in piu' (3 stadi invece di 2): i pixel e HSYNC/VSYNC si spostano insieme, l'immagine sui pin VGA e' identica (test `sprites`, `top`). Toglie dal percorso critico la catena buffer riga sprite -> priorita' dei layer -> palette. |
 | Layer renderer (`layer_renderer.v`) | La voce di mappa di 16 bit del tile corrente e' un registro (`cur_map_data`) caricato quando arriva la parola di mappa e quando si passa alla seconda voce della stessa parola, invece di un multiplexer sul contatore di tile. Stessi pixel e **stessi clock per riga** del renderer originale (test `layers`). Una scrittura di HSCROLL a meta' riga puo' ora cambiare la selezione della voce solo alla voce successiva (prima subito): la riga in corso e' comunque scorretta. |
+| Stato al reset | Layer 0 acceso, uscita VGA accesa, layer 0 in bitmap 1 bpp 640 pixel (`L0_CONFIG` = `$04`, `L0_TILEBASE` = `$01`, base VRAM 0), VRAM `$0000-$95FF` riempita con la scrivania grigia: vedi "Scrivania all'accensione". Prima del reset layer, sprite e uscita erano spenti. |
 | Latenza dei registri | +40 ns (registro di pipeline sul bus), contro almeno 2,2 us tra due accessi della CPU a 1,79 MHz. |
-| Identita' (DCSEL 63) | `'V', 0, 1, 0` (era `'V', 48, 0, 1`); in piu' DCSEL 62 e 61: vedi "Discovery". |
+| Identita' (DCSEL 63) | `'V', 0, 1, 1` (era `'V', 48, 0, 1`); in piu' DCSEL 62 e 61: vedi "Discovery". |
 | `sprite_line_buffer.v` | Tolto un `assign` duplicato che Radiant accettava e Yosys no. |
 
 ## Discovery: quale bitstream, quale versione
@@ -59,9 +60,9 @@ stile (letti da `$09-$0C`):
 
 | DCSEL (CTRL) | Contenuto | Significato |
 | --- | --- | --- |
-| 63 (`$7E`) | `'V'`, major, minor, build | Release del bitstream: blit-0.1 legge `'V', 0, 1, 0`. Il firmware standard legge 47 o 48 come major (FX, audio, composite). |
+| 63 (`$7E`) | `'V'`, major, minor, build | Release del bitstream: blit-0.1 legge `'V', 0, 1, 1` (build 1: scrivania all'accensione). Il firmware standard legge 47 o 48 come major (FX, audio, composite). |
 | 62 (`$7C`) | `'B','L','I','T'` | Famiglia. Una VERA standard legge qui `'V'`, major, minor, build: il primo byte distingue i due. |
-| 61 (`$7A`) | iface, caps, nregs, 0 | `iface` = versione dell'interfaccia del blitter (sale a ogni modifica incompatibile dei registri: un driver per iface 1 deve rifiutare iface 2). `caps` = cosa c'e' dentro: bit 0 blitter, 1 sorgente a pattern 8x8, 2 copia con shift/ROP/REVX, 3 interrupt di fine blit. `nregs` = numero di registri del blitter (indici `0..nregs-1`). |
+| 61 (`$7A`) | iface, caps, nregs, 0 | `iface` = versione dell'interfaccia del blitter (sale a ogni modifica incompatibile dei registri: un driver per iface 1 deve rifiutare iface 2). `caps` = cosa c'e' dentro: bit 0 blitter, 1 sorgente a pattern 8x8, 2 copia con shift/ROP/REVX, 3 interrupt di fine blit, 4 scrivania all'accensione (vedi sotto). `nregs` = numero di registri del blitter (indici `0..nregs-1`). |
 
 Regole per chi cambia il bitstream: ogni build con un comportamento diverso
 alza `build` (o `minor`) in `top.v` (`VERSION_*`); una modifica incompatibile dei
@@ -72,6 +73,43 @@ Lato software, in `vera_detect.h`: `vera_identify()` (riempie `vera_ident_t` con
 famiglia, release, iface, caps, nregs), `vera_detect_blit()` (accetta solo la
 famiglia BLIT) e `vera_detect_any()`. `vera_detect()` resta quello di prima e
 **rifiuta** il blit (major < 47): i programmi che lo usano vogliono gli FX.
+
+## Scrivania all'accensione
+
+Dopo il reset la scheda mostra da sola, senza software, lo schermo grigio dei
+Macintosh di System 6/7: una **scacchiera 50%** (pixel acceso quando x + y e'
+pari) a 640x480 1 bpp, nero e bianco. La risoluzione non cambia: e' la stessa
+del bitmap 1 bpp di GEOS, e il grigio sta nella VRAM `$0000-$95FF` (38.400
+byte, righe da 80 byte), dove GEOS disegna finestre e icone sopra la
+scrivania come su un vero schermo.
+
+Come funziona (`boot_desktop.v`): dopo il reset una piccola macchina a stati
+fa le stesse scritture di una CPU alla finestra del blitter e lancia due
+riempimenti a costante: righe pari (DST 0, DPITCH 160 byte, 240 righe) con
+`$AA`, righe dispari (DST 80) con `$55`. Dura circa 2,4 ms (meno di un
+quadro). Solo dopo, layer 0 e uscita VGA si accendono, cosi' non si vede mai la
+memoria casuale dell'accensione.
+
+- **BUSY**: finche' la scrivania non e' finita il bit 7 di `$1D` e' 1 (anche
+  tra i due riempimenti) e le scritture della CPU ai registri del blitter sono
+  ignorate. Il software che usa il blitter, o scrive in VRAM `$0000-$95FF`,
+  aspetta BUSY a 0 come fa gia' prima di ogni blit.
+- Nessun interrupt di fine blit per i due riempimenti.
+- Registri video al reset: `DC_VIDEO` = `$11` (layer 0, VGA) alla fine della
+  scrivania, `L0_CONFIG` = `$04` (bitmap, 1 bpp), `L0_TILEBASE` = `$01`
+  (640 pixel di larghezza, base 0), scroll 0, finestra attiva 640x480, bordo 0.
+  Le scritture del software sovrascrivono tutto come sempre.
+- Se la CPU scrive `DC_VIDEO` prima che la scrivania sia finita (il software
+  che non aspetta), la scrivania non accende piu' nulla: vale quanto scritto
+  dalla CPU.
+- Palette (da `palette_ram.mem`): indice 0 nero, indice 1 bianco.
+- La scrivania e' in VRAM: un software che cambia modo (testo, tile, sprite) la
+  puo' lasciare li' o sovrascrivere; non occupa altro che quei 38.400 byte.
+- Alternativa non fatta: 320x240 a 2 bpp con quattro grigi veri (nero, grigio
+  medio, grigio chiaro, bianco) occuperebbe 19.200 byte, la meta', non lo
+  stesso spazio; non serve finche' la risoluzione resta 640x480.
+- `DCSEL 61` caps bit 4 dice che la scrivania c'e' (`VERA_BLIT_CAP_DESKTOP`
+  in `vera_detect.h`); build 1.
 
 ## Blitter 1 bpp
 
@@ -156,7 +194,9 @@ Test (`test/`):
   per le scritture nell'area `$1F9C0-$1F9FF` (ex PSG, ora VRAM normale); l'area
   si legge dall'indirizzo della scrittura, non da `ib_addr`, perche' un
   fetch-ahead nello stesso ciclo sostituisce `ib_addr` e lascia i flag.
-- `top`: `top` intero dai soli pin del bus: identita', registri, VRAM con
+- `top`: `top` intero dai soli pin del bus: scrivania all'accensione (BUSY, `DC_VIDEO`
+  / `L0_*` ai valori di reset, byte in VRAM, byte dopo il bitmap intatto, righe 0
+  e 1 sui pin VGA), identita', registri, VRAM con
   auto-incremento su DATA0 e DATA1, IRQ di vertical blank, 525 righe per
   quadro e tre righe di un bitmap 640x480 a 1 bpp sui pin VGA.
 - `blit`: il blitter (con `vram_if` e la RAM) contro il modello C
@@ -189,17 +229,17 @@ nextpnr 0.9; il `yosys` di sistema, 0.9, e' troppo vecchio: non usarlo):
 
 | Risorsa | Con il blitter | Senza (commit `579fca5`, stessa toolchain) |
 | --- | --- | --- |
-| LC | 4921 / 5280 (93%) | 3592 (68%) |
+| LC | 4956 / 5280 (94%) | 3592 (68%) |
 | EBR | 17 / 30 | 17 |
 | DSP | 0 / 8 | 0 |
 | SPRAM | 4 / 4 (la VRAM da 128 KB) | 4 |
-| Fmax (nextpnr, contro 25 MHz) | **31,2 MHz** (peggiore di 24 seed: **29,5 MHz**) | 27,0 MHz |
+| Fmax (nextpnr, contro 25 MHz) | **31,9 MHz** (peggiore di 24 seed: **29,8 MHz**) | 27,0 MHz |
 
 `build.sh` scrive `out/blit.bin` (104 KB, non nel repo: `out/` e' ignorato).
 **Mai programmato su una scheda.**
 
 **Il margine di timing e' del 18-25%** (clock 25,0 MHz): 24 seed di nextpnr danno
-tra 29,5 e 32,6 MHz, il `build.sh` standard 31,2 MHz, e `build.sh` rifiuta una
+tra 29,8 e 32,8 MHz, il `build.sh` standard 31,9 MHz, e `build.sh` rifiuta una
 build sotto 28,0 MHz. Come ci si e' arrivati (partendo da 25,5 MHz con 2% di
 margine, un seed su sei sotto i 25):
 
@@ -226,7 +266,7 @@ passa nello sprite renderer (20,5 MHz): uscita della RAM attributi sprite ->
 confronto di riga `ydiff` -> macchina a stati -> indirizzo della stessa RAM,
 tutto in un clock -> ricerca sprite a tre fasi con indirizzo e `hit_r`
 registrati (27,20 MHz) -> blitter (25,5 MHz, toolchain nuova) -> composer e
-sincronismi (27,6) -> abc9 e layer renderer (29,5 nel peggiore di 24 seed).
+sincronismi (27,6) -> abc9 e layer renderer (29,8 nel peggiore di 24 seed, con la scrivania).
 
 Non ancora fatto: prova su scheda, cursore, emulatori.
 
