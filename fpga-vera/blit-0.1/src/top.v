@@ -11,14 +11,16 @@
 //                                         built in, number of blitter registers
 `define VERSION_MAJOR 8'd0
 `define VERSION_MINOR 8'd1
-`define VERSION_BUILD 8'd1
+`define VERSION_BUILD 8'd2
 `define BLIT_IFACE    8'd1
 // caps: bit 0 blitter, bit 1 8x8 pattern source, bit 2 copy with shift / ROP / REVX,
 //       bit 3 blit-done interrupt (IEN / ISR bit 3),
 //       bit 4 power-on desktop: after reset the VRAM $0000-$95FF holds a 50% gray
 //             (checkerboard) 640x480 1 bpp bitmap, layer 0 and the VGA output are on
-//             (see boot_desktop.v); BUSY of $1D stays set until it is painted
-`define BLIT_CAPS     8'h1F
+//             (see boot_desktop.v); BUSY of $1D stays set until it is painted,
+//       bit 5 command list (LISTGO, $1D bit 2; the list is at DST),
+//       bit 6 oblique line (MODE bits 3 LINE and 4 YMAJ)
+`define BLIT_CAPS     8'h7F
 `define BLIT_NREGS    8'd23
 
 module top(

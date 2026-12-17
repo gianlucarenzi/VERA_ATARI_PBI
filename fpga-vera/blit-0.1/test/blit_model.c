@@ -14,6 +14,9 @@
  *   Z base nwords seed   fill VRAM words with the xorshift32 sequence of seed
  *   R idx data           write blitter register idx (decimal) with data
  *   G                    GO and wait for the end
+ *   L                    LISTGO ($1D bit 2) and wait for the end
+ *   P base nwords w...   poke VRAM words (hex): the command lists
+ *   Q idx data           the register idx reads back data
  *   C base nwords w...   check VRAM words (hex) against the expected ones
  *   F w...               the 32768 words of the whole VRAM
  *   E                    end
@@ -40,7 +43,11 @@ typedef struct {
     int k;               /* constant byte */
     int pat;             /* address of the 8-byte pattern */
     int phase;           /* pattern row of the first row */
+    int line, ymaj;      /* LINE: hm1 = L (major steps), spitch = M (minor steps), wm1 = 0 */
 } blit_t;
+
+/* register file of the blitter as the CPU (or a list) wrote it */
+static int rf[0x1A];
 
 static int getbit(const uint8_t *m, long bitaddr)
 {
@@ -85,6 +92,93 @@ static void model_blit(const blit_t *b)
             putbit(vram, dbitaddr, res);
         }
     }
+}
+
+/* Oblique line: hm1 + 1 pixels from bit dbit of byte dst; the major axis steps once per
+ * pixel (x to the right, or to the left with rev; y by dpitch bytes), the minor axis when
+ * the Bresenham error reaches L = hm1 (M = spitch & 0x3FF <= L).  Constant source k, any ROP. */
+static void model_line(const blit_t *b)
+{
+    long pos = (long)b->dst * 8 + b->dbit;
+    int L = b->hm1, M = b->spitch & 0x3FF, err = L >> 1, i;
+    int xs = b->rev ? -1 : 1;
+    for (i = 0; ; i++) {
+        int col = (int)(pos & 7), s, d;
+        s = (b->k >> (7 - col)) & 1;
+        d = getbit(vram, pos);
+        putbit(vram, pos, (b->rop >> ((s << 1) | d)) & 1);
+        if (i == L) break;
+        err += M;
+        {
+            int minor = 0;
+            if (err >= L) { err -= L; minor = 1; }
+            if (b->ymaj) { pos += (long)b->dpitch * 8; if (minor) pos += xs; }
+            else         { pos += xs;                   if (minor) pos += (long)b->dpitch * 8; }
+        }
+    }
+}
+
+static void model_exec(const blit_t *b)
+{
+    if (b->line) model_line(b); else model_blit(b);
+}
+
+static void rf_to_blit(blit_t *b)
+{
+    memset(b, 0, sizeof *b);
+    b->dst    = rf[0] | rf[1] << 8 | (rf[2] & 1) << 16;
+    b->dbit   = rf[3] & 7;
+    b->src    = rf[4] | rf[5] << 8 | (rf[6] & 1) << 16;
+    b->sbit   = rf[7] & 7;
+    b->dpitch = (int16_t)(rf[8] | rf[9] << 8);
+    b->spitch = (int16_t)(rf[10] | rf[11] << 8);
+    b->wm1    = rf[12] | (rf[13] & 15) << 8;
+    b->hm1    = rf[14] | (rf[15] & 15) << 8;
+    b->rop    = rf[16] & 15;
+    b->smode  = rf[17] & 3;
+    b->rev    = (rf[17] >> 2) & 1;
+    b->line   = (rf[17] >> 3) & 1;
+    b->ymaj   = (rf[17] >> 4) & 1;
+    b->k      = rf[18];
+    b->pat    = (rf[19] & 0xF8) | rf[20] << 8 | (rf[21] & 1) << 16;
+    b->phase  = rf[22] & 7;
+}
+
+/* A register write of a command list: registers 0-0x16 only (an index above writes nothing),
+ * with the same masks as the CPU window */
+static void rf_list_write(int idx, int v)
+{
+    switch (idx) {
+    case 0x02: case 0x06: case 0x15: rf[idx] = v & 1; break;
+    case 0x03: case 0x07: case 0x16: rf[idx] = v & 7; break;
+    case 0x0D: case 0x0F: rf[idx] = v & 15; break;
+    case 0x10: rf[idx] = v & 15; break;
+    case 0x11: rf[idx] = v & 31; break;
+    case 0x13: rf[idx] = v & 0xF8; break;
+    default:
+        if (idx <= 0x16) rf[idx] = v & 255;
+        break;
+    }
+}
+
+/* Command list: entries of 4 bytes from the word address dst >> 2 (rf[0..2]) */
+static void model_list(void)
+{
+    long ptr = ((long)rf[0] | (long)rf[1] << 8 | (long)(rf[2] & 1) << 16) & ~3L;
+    int guard;
+    for (guard = 0; guard < 100000; guard++) {
+        int b0 = vram[ptr & (VRAM_SIZE - 1)], b1 = vram[(ptr + 1) & (VRAM_SIZE - 1)];
+        ptr = (ptr + 4) & (VRAM_SIZE - 1);
+        rf_list_write(b0 & 63, b1);
+        if (b0 & 0x80) {
+            blit_t b;
+            rf_to_blit(&b);
+            model_exec(&b);
+        }
+        if (b0 & 0x40) return;
+    }
+    fprintf(stderr, "runaway list\n");
+    exit(1);
 }
 
 /* ---- random numbers: xorshift32, the testbench has the same generator ---- */
@@ -134,7 +228,7 @@ static void emit_regs(const blit_t *b, int shuffle)
     val[0x0C] = b->wm1 & 255;           val[0x0D] = (b->wm1 >> 8) & 15;
     val[0x0E] = b->hm1 & 255;           val[0x0F] = (b->hm1 >> 8) & 15;
     val[0x10] = b->rop;
-    val[0x11] = (b->rev << 2) | b->smode;
+    val[0x11] = (b->ymaj << 4) | (b->line << 3) | (b->rev << 2) | b->smode;
     val[0x12] = b->k;
     val[0x13] = b->pat & 0xF8;          val[0x14] = (b->pat >> 8) & 255;   val[0x15] = (b->pat >> 16) & 1;
     val[0x16] = b->phase;
@@ -142,6 +236,7 @@ static void emit_regs(const blit_t *b, int shuffle)
     if (shuffle)
         for (i = 0x16; i > 0; i--) { int j = rr(0, i), t = order[i]; order[i] = order[j]; order[j] = t; }
     for (i = 0; i < 0x17; i++) printf("R %d %d\n", order[i], val[order[i]]);
+    for (i = 0; i < 0x17; i++) rf[i] = val[i];
 }
 
 /* ---- case generation ---- */
@@ -169,24 +264,83 @@ static int rect_overlap(long o1, int b1, int p1, long o2, int b2, int p2, int w,
 
 static const int common_rops[] = { 0xC, 0xE, 0x6, 0x8, 0x2, 0xF, 0x0, 0x5, 0x3 };
 
-static int stats[8];   /* const, pattern, copy, overlap, (unused), overlap forward, overlap backward */
+static int stats[12];   /* const, pattern, copy, overlap, line, list, overlap forward, overlap backward */
 
-static void gen_case(int type, int big)
+/* the script zone: 2 KB at the top of the VRAM, outside every arena */
+#define SCRIPT_BASE (VRAM_SIZE - 2048)
+#define ARENA_MAX   (VRAM_SIZE - 4096 - 2048)
+
+/* Bresenham path of a line, relative to its first byte: lowest and highest byte touched */
+static void line_extent(const blit_t *b, long *lo, long *hi)
+{
+    long pos = b->dbit, mn = 0, mx = 0;
+    int L = b->hm1, M = b->spitch & 0x3FF, err = L >> 1, i;
+    int xs = b->rev ? -1 : 1;
+    for (i = 0; i < L; i++) {
+        int minor = 0;
+        err += M;
+        if (err >= L) { err -= L; minor = 1; }
+        if (b->ymaj) { pos += (long)b->dpitch * 8; if (minor) pos += xs; }
+        else         { pos += xs;                   if (minor) pos += (long)b->dpitch * 8; }
+        if ((pos >> 3) < mn) mn = pos >> 3;
+        if ((pos >> 3) > mx) mx = pos >> 3;
+    }
+    *lo = mn; *hi = mx;
+}
+
+/* parameters of a case of the given type inside the window arena .. arena + AR.
+ * type 0 const, 1 pattern, 2 copy, 3 overlapping copy, 4 oblique line */
+static void make_blit(blit_t *bp, int type, int big, long arena, int AR)
 {
     blit_t b;
-    int AR = big ? 4096 : 1024;       /* arena (window checked) */
     int pmax = big ? 80 : 40;
     int nbmax = big ? 76 : 28;
     int hmax = big ? 12 : 8;
     int w, h, nbd, nbs, pd, ps, tries;
-    long arena;
     long doff = 0, soff = 0;
     int bottom_up, revx;
+
+    if (type == 4) {                                     /* line */
+        for (tries = 0; ; tries++) {
+            int L, M, pdl;
+            long lo, hi, dmin, dmax;
+            if (tries > 100000) { fprintf(stderr, "cannot place a line\n"); exit(1); }
+            memset(&b, 0, sizeof b);
+            L = (rnd() & 3) == 0 ? rr(0, 8) : rr(1, big ? 639 : 100);
+            if (!(rnd() & 15)) L = rr(480, 1023);            /* the long lines: 10 bit L and M */
+            if (!(rnd() & 63)) L = 1023;
+            switch (rr(0, 5)) {
+            case 0:  M = 0; break;                       /* horizontal / vertical */
+            case 1:  M = L; break;                       /* 45 degrees */
+            case 2:  M = L / 2; break;
+            default: M = rr(0, L); break;
+            }
+            b.line = 1; b.ymaj = rnd() & 1; b.rev = rnd() & 1;
+            b.wm1 = 0; b.hm1 = L;
+            b.spitch = M | (rr(0, 63) << 10);                /* bits 15:10 are ignored */
+            pdl = rr(L > 200 ? 1 : 4, L > 200 ? 8 : 90);
+            b.dpitch = (rnd() & 1) ? -pdl : pdl;
+            b.dbit = rr(0, 7);
+            b.rop = (rnd() & 1) ? common_rops[rr(0, 8)] : rr(0, 15);
+            b.k = (rnd() & 3) ? rr(0, 255) : ((rnd() & 1) ? 0xFF : 0x00);
+            b.smode = rr(0, 3);                          /* ignored in a line */
+            b.src = rr(0, 100000); b.sbit = rr(0, 7);
+            b.pat = rr(0, 1000) * 8; b.phase = rr(0, 7);
+            line_extent(&b, &lo, &hi);
+            dmin = 4 - lo; dmax = AR - 24 - hi;
+            if (dmin > dmax) continue;
+            doff = dmin + rr(0, (int)(dmax - dmin));
+            b.dst = (int)(arena + doff);
+            break;
+        }
+        stats[4]++;
+        *bp = b;
+        return;
+    }
 
     for (tries = 0; ; tries++) {
         int ok = 1;
         memset(&b, 0, sizeof b);
-        arena = (long)rr(0, (VRAM_SIZE - AR) / 8) * 8;
         /* width, height */
         switch (rr(0, 3)) {
         case 0:  w = rr(1, 9); break;
@@ -250,7 +404,7 @@ static void gen_case(int type, int big)
     if (type == 3) {
         long bd = (arena + doff) * 8 + b.dbit, bs = (arena + soff) * 8 + b.sbit;
         if (bd > bs) { bottom_up = 1; revx = 1; }
-        stats[5 + (bd > bs)]++;
+        stats[6 + (bd > bs)]++;
     } else {
         bottom_up = rnd() & 1;
         revx = rnd() & 1;
@@ -265,13 +419,114 @@ static void gen_case(int type, int big)
     }
     b.rev = revx;
     stats[type]++;
+    *bp = b;
+}
 
+static void gen_case(int type, int big)
+{
+    blit_t b;
+    int AR = (big || type == 4) ? 4096 : 1024;       /* arena (window checked) */
+    long arena = (long)rr(0, (ARENA_MAX - AR) / 8) * 8;
+
+    make_blit(&b, type, big, arena, AR);
     zseed = rnd() | 1;
     emit_fill((uint32_t)arena, AR / 4, zseed);
     emit_regs(&b, rnd() & 1);
-    model_blit(&b);
+    model_exec(&b);
     printf("G\n");
     emit_check((uint32_t)arena, AR / 4);
+}
+
+/* ---- command lists ---- */
+static uint8_t scr[4096];
+static int scr_n;
+static void sentry(int flags, int idx, int data)
+{
+    scr[scr_n++] = flags | idx;
+    scr[scr_n++] = data;
+    scr[scr_n++] = rr(0, 255);                  /* reserved bytes: ignored */
+    scr[scr_n++] = rr(0, 255);
+}
+
+static void emit_poke(long base, long n)
+{
+    long w0 = base & ~3L, w1 = (base + n + 3) & ~3L, o;
+    printf("P %ld %ld\n", w0 / 4, (w1 - w0) / 4);
+    for (o = w0; o < w1; o += 4)
+        printf("%08x\n", (unsigned)(vram[o] | vram[o + 1] << 8 | vram[o + 2] << 16 | (uint32_t)vram[o + 3] << 24));
+}
+
+#define GO_F  0x80
+#define END_F 0x40
+
+static void gen_list(void)
+{
+    int nb = rr(1, 4), i, k, AR = 4096;
+    long arena = (long)rr(0, (ARENA_MAX - AR) / 8) * 8;
+    long base = SCRIPT_BASE + rr(0, 100) * 4;          /* up to 4 blits x 23 entries x 4 bytes + junk: < 1600 bytes */
+    int sh[0x17], before[0x17];
+
+    /* the CPU programs DST = the list (the low 2 bits are ignored) */
+    {
+        long dstv = base + rr(0, 3);
+        printf("R 0 %ld\nR 1 %ld\nR 2 %ld\n", dstv & 255, (dstv >> 8) & 255, (dstv >> 16) & 1);
+        rf[0] = dstv & 255; rf[1] = (dstv >> 8) & 255; rf[2] = (dstv >> 16) & 1;
+    }
+    for (i = 0; i < 0x17; i++) sh[i] = rf[i];
+    scr_n = 0;
+    for (i = 0; i < nb; i++) {
+        blit_t b;
+        int val[0x17], first = 1, last_entry;
+        int t = rr(0, 9);
+        int type = t < 2 ? 0 : (t < 4 ? 1 : (t < 6 ? 2 : (t < 7 ? 3 : 4)));
+        make_blit(&b, type, 0, arena, AR);
+        val[0x00] = b.dst & 255;          val[0x01] = (b.dst >> 8) & 255;   val[0x02] = (b.dst >> 16) & 1;
+        val[0x03] = b.dbit;
+        val[0x04] = b.src & 255;          val[0x05] = (b.src >> 8) & 255;   val[0x06] = (b.src >> 16) & 1;
+        val[0x07] = b.sbit;
+        val[0x08] = b.dpitch & 255;       val[0x09] = (b.dpitch >> 8) & 255;
+        val[0x0A] = b.spitch & 255;       val[0x0B] = (b.spitch >> 8) & 255;
+        val[0x0C] = b.wm1 & 255;          val[0x0D] = (b.wm1 >> 8) & 15;
+        val[0x0E] = b.hm1 & 255;          val[0x0F] = (b.hm1 >> 8) & 15;
+        val[0x10] = b.rop;
+        val[0x11] = (b.ymaj << 4) | (b.line << 3) | (b.rev << 2) | b.smode;
+        val[0x12] = b.k;
+        val[0x13] = b.pat & 0xF8;         val[0x14] = (b.pat >> 8) & 255;   val[0x15] = (b.pat >> 16) & 1;
+        val[0x16] = b.phase;
+        (void)first;
+        /* writes that change nothing (indexes above 22), and bare entries */
+        while (!(rnd() & 3)) sentry(0, rr(23, 63), rr(0, 255));
+        /* the registers of the blit: the changed ones, and now and then another one */
+        {
+            int order[0x17], n = 0;
+            for (k = 0; k < 0x17; k++) if (val[k] != sh[k] || !(rnd() & 7)) order[n++] = k;
+            for (k = n - 1; k > 0; k--) { int j = rr(0, k), tmp = order[k]; order[k] = order[j]; order[j] = tmp; }
+            for (k = 0; k < n; k++) { sentry(0, order[k], val[order[k]]); sh[order[k]] = val[order[k]]; }
+        }
+        /* GO: on a register entry, or on a bare one (index 63) */
+        last_entry = (i == nb - 1);
+        if (scr_n >= 4 && (rnd() & 1) && !(scr[scr_n - 4] & 0xC0) && scr[scr_n - 4] < 23) {
+            scr[scr_n - 4] |= GO_F;                              /* the last register entry carries the GO */
+            if (last_entry && (rnd() & 1)) scr[scr_n - 4] |= END_F;
+            else if (last_entry) sentry(END_F, rr(23, 63), rr(0, 255));
+        } else {
+            sentry(GO_F | (last_entry && (rnd() & 1) ? END_F : 0), (rnd() & 1) ? 63 : rr(23, 62), rr(0, 255));
+            if (last_entry && !(scr[scr_n - 4] & END_F)) sentry(END_F, rr(23, 63), rr(0, 255));
+        }
+    }
+    (void)before;
+    if (scr_n > 1600) { fprintf(stderr, "list too long: %d\n", scr_n); exit(1); }
+    stats[5]++;
+
+    emit_fill((uint32_t)arena, AR / 4, rnd() | 1);
+    memcpy(vram + base, scr, scr_n);
+    emit_poke(base, scr_n);
+    model_list();
+    for (i = 0; i < 0x17; i++)
+        if (rf[i] != sh[i]) { fprintf(stderr, "generator and model disagree on register %d: %d %d\n", i, sh[i], rf[i]); exit(1); }
+    printf("L\n");
+    emit_check((uint32_t)arena, AR / 4);
+    for (i = 0; i < 0x17; i++) printf("Q %d %d\n", i, rf[i]);   /* the registers after the list */
 }
 
 int main(int argc, char **argv)
@@ -284,9 +539,9 @@ int main(int argc, char **argv)
 
     emit_fill(0, VRAM_SIZE / 4, rnd() | 1);
     for (i = 0; i < n; i++) {
-        int t = rr(0, 9);
-        int type = t < 2 ? 0 : (t < 4 ? 1 : (t < 6 ? 2 : 3));
-        gen_case(type, rr(0, 19) == 0);
+        int t = rr(0, 14);
+        if (t >= 12) { gen_list(); continue; }
+        gen_case(t < 2 ? 0 : (t < 4 ? 1 : (t < 6 ? 2 : (t < 9 ? 3 : 4))), t < 9 ? rr(0, 19) == 0 : rr(0, 15) == 0);
     }
     {
         uint32_t w;
@@ -295,7 +550,7 @@ int main(int argc, char **argv)
             printf("%08x\n", (unsigned)(vram[4*w] | vram[4*w+1] << 8 | vram[4*w+2] << 16 | (uint32_t)vram[4*w+3] << 24));
     }
     printf("E\n");
-    fprintf(stderr, "cases: const %d, pattern %d, copy %d, overlap %d (forward %d, backward %d)\n",
-            stats[0], stats[1], stats[2], stats[3], stats[5], stats[6]);
+    fprintf(stderr, "cases: const %d, pattern %d, copy %d, overlap %d (forward %d, backward %d), lines %d, lists %d\n",
+            stats[0], stats[1], stats[2], stats[3], stats[6], stats[7], stats[4], stats[5]);
     return 0;
 }

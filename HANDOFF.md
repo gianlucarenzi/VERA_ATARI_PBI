@@ -129,10 +129,35 @@ Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
   (`VERA_BLIT_CAP_DESKTOP`). Il software deve aspettare BUSY prima di scrivere
   in VRAM `$0000-$95FF` (i test `sprites` e `top` lo fanno). Dettagli: README,
   "Scrivania all'accensione". Non ancora provata su scheda.
+- **Linee oblique e lista di comandi (richiesta dell'utente, 2026-12-17)**, in
+  `blitter.v`: `MODE` bit 3 `LINE` / bit 4 `YMAJ` (Bresenham, un pixel alla volta
+  con la logica dei rettangoli 1x1; `HM1` = L, `SPITCH` = M, **`WM1` = 0**, L e M
+  di 10 bit), e `LISTGO` (`$1D` bit 2): voci da 4 byte `{GO, END, idx[5:0]}`,
+  dato, 2 riservati, lette dalla VRAM a partire da `DST` (allineato a parola).
+  Niente registri nuovi (`BLIT_NREGS` resta 23), caps bit 5 lista e bit 6 linea
+  (`VERA_BLIT_CAP_LIST`, `VERA_BLIT_CAP_LINE`), build 2 (`'V',0,1,2`). Mentre
+  il blitter e' BUSY anche le scritture a `$1B` sono ignorate. Test: modello C
+  con le linee (specifica pixel per pixel) e un interprete di liste indipendente,
+  27 guasti iniettati tutti scoperti, smoke `top` con una lista e una linea
+  attraverso il bus; gate-level sul netlist finale. Dettagli: README, "Linee
+  oblique" e "Lista di comandi". **Costo: ~230 LC** (una prima versione con
+  burst, JUMP e puntatore di lista leggibile ne costava 370 e non entrava): il
+  chip e' al 97%, 138 LC liberi; la prossima funzione va pagata togliendo area.
+  Non ancora provate su scheda.
+- **Riferimento per il programmatore**: `Documentation/VERA-BLIT-0.1-Programmers-Reference.md`
+  (inglese, stile della documentazione ufficiale della VERA: tabelle dei registri, discovery,
+  scrivania, blitter, ROP, linee, liste, tempi, regole ed esempi presi dai test). Le tabelle sono
+  generate con uno script; va aggiornato a mano a ogni cambio dei registri, della build o delle caps.
+  Il gancio IRQ `vera_irq.s` conosce il bit 3 come AFLOW (lo maschera e non lo conferma): per
+  l'IRQ di fine blit va esteso, o il programma scrive `$08` in `ISR` da se' (descritto nel riferimento).
+- **Corsa corretta mentre si scriveva la documentazione**: una lettura CPU di `$1C` nello stesso
+  clock in cui una voce di lista carica il proprio indice (`lf1_ack`) lo corrompeva (`win_rd`
+  incrementava `idx_r`). Trovata con letture casuali di `$1C` nel testbench del blitter, corretta
+  dando la priorita' a `lf1_ack` in `idx_r`; il test casuale ora la scopre se si toglie la correzione.
 - **Timing (richiesta esplicita dell'utente: 25,0 MHz SEMPRE)**: con la toolchain di
-  `~/oss-cad-suite` (Yosys 0.57, nextpnr 0.9) il progetto ha 4956 LC su 5280 (94%)
-  e chiude a **31,9 MHz** con il `build.sh` standard; su 24 seed il peggiore e'
-  **29,8 MHz** (+19% sui 25,0), il migliore 32,8 (misurato con la scrivania). `build.sh` rifiuta una build
+  `~/oss-cad-suite` (Yosys 0.57, nextpnr 0.9) il progetto ha 5142 LC su 5280 (97%)
+  e chiude a **31,8 MHz** con il `build.sh` standard; su 24 seed il peggiore e'
+  **29,6 MHz** (+18% sui 25,0), mediana 31,1, il migliore 32,1 (misurato con linee e liste). `build.sh` rifiuta una build
   sotto `MIN_FMAX` (28,0 MHz). Partenza: 25,5 MHz con il blitter (2% di margine,
   un seed su sei sotto 25). Interventi, tutti con i test invariati:
   registro sul pixel mescolato del composer + sincronismi ritardati di un clock
@@ -144,11 +169,11 @@ Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
   clock per byte solo nelle copie con shift). Per ogni modifica futura: provare
   piu' seed, conta il peggiore. Percorso critico oggi: ancora nei renderer dei
   layer (contatori di tile -> indirizzo), 9-10 livelli di LUT con molto routing
-  (92% di LC = congestione).
+  (97% di LC = congestione).
 - Verifica post-sintesi (`test/gatelevel.sh`): il netlist di `out/blit.json`
   (abc9) simulato con `cells_sim.v` di Yosys e `tb_top_smoke.v`: PASS sul netlist
   finale (la SPRAM del modello parte a `x`, lo script la azzera come l'RTL).
-  Con il 93% di LC usati il timing peggiora in fretta se si aggiunge logica.
+  Con il 97% di LC usati il timing peggiora in fretta se si aggiunge logica.
 
 ## Prossimi passi (in ordine)
 
@@ -159,8 +184,8 @@ Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
    `check_pins.py` lo garantisce sul sorgente, non sulla scheda).
 3. Cursore: sprite hardware esistenti (4 bpp, cambio forma = cambio del
    puntatore, 2 byte); un cursore XOR richiede un'unita' dedicata.
-4. Linee oblique (oggi solo rettangoli di altezza o larghezza 1) e BitBlt con
-   maschera a tre operandi, se serviranno a GEOS.
+4. BitBlt con maschera a tre operandi, testo (stringhe) e rettangolo di
+   contorno in un solo comando, se serviranno a GEOS (il chip e' al 98%).
 5. Poi: emulatori (atari800, a2emu, VICE) con il modello C, riscrittura di
    `VERA.SYS` e del driver GEOS sulle funzioni di discovery nuove.
 

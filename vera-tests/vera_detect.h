@@ -107,6 +107,8 @@ static unsigned int vera_detect(void)
 #define VERA_BLIT_CAP_IRQ      0x08   /* blit-done interrupt: IEN / ISR bit 3 */
 #define VERA_BLIT_CAP_DESKTOP  0x10   /* after reset: 50% gray 640x480 1 bpp desktop in VRAM $0000-$95FF,
                                        * layer 0 and VGA on; BUSY ($D11D bit 7) until it is painted */
+#define VERA_BLIT_CAP_LIST     0x20   /* command list: LISTGO ($D11D bit 2) plays 4-byte entries from VRAM at DST */
+#define VERA_BLIT_CAP_LINE     0x40   /* oblique line: MODE bit 3 LINE, bit 4 YMAJ (HM1 = L, SPITCH = M, WM1 = 0) */
 
 typedef struct {
     unsigned char family;              /* VERA_FAMILY_* */

@@ -99,7 +99,7 @@ module tb_blitter;
         integer k;
         begin
             $write("  regs:");
-            for (k = 0; k < 23; k = k + 1) $write(" %02x", regs[k]);
+            for (k = 0; k < 26; k = k + 1) $write(" %02x", regs[k]);
             $write("\n");
         end
     endtask
@@ -126,13 +126,36 @@ module tb_blitter;
                 r = $fscanf(fd, "%d %d", idx, data);
                 regs[idx] = data;
                 reg_write(idx, data);
-            end else if (tok == "G") begin
+            end else if (tok == "P") begin
+                r = $fscanf(fd, "%d %d", base, nw);
+                for (i = 0; i < nw; i = i + 1) begin
+                    r = $fscanf(fd, "%h", want);
+                    setw(base + i, want);
+                end
+            end else if (tok == "Q") begin
+                r = $fscanf(fd, "%d %d", idx, data);
+                bus_write(5'h1B, {2'b00, idx[5:0]}); exp_idx = idx;
+                repeat (4) @(posedge clk);
+                if (rd_data !== data[7:0]) begin
+                    errors = errors + 1;
+                    $display("FAIL case %0d: register %0d reads %02x, wanted %02x", cases, idx, rd_data, data[7:0]);
+                end
+            end else if (tok == "G" || tok == "L") begin
                 cases = cases + 1;
                 n = dones;
-                bus_write(5'h1D, 8'h01);
+                bus_write(5'h1D, tok == "L" ? 8'h04 : 8'h01);      // GO or LISTGO
                 repeat (4) @(posedge clk);          // a CPU polls >= 2 us later
                 timeout = 0;
-                while (rd_status[7] && timeout < 3000000) begin @(posedge clk); timeout = timeout + 1; end
+                while (rd_status[7] && timeout < 3000000) begin
+                    @(posedge clk); timeout = timeout + 1;
+                    // the CPU writes the register index while the blitter works: it must be ignored
+                    if (!bench && (timeout % 61) == 17) begin bus_write(5'h1B, $random); exp_idx = 6'bxxxxxx; end
+                    // ... and reads the data window (which steps the index): a list must not notice
+                    if (!bench && ($random & 15) == 0) begin
+                        do_read <= 1; access_addr <= 5'h1C;
+                        @(posedge clk); do_read <= 0; exp_idx = 6'bxxxxxx;
+                    end
+                end
                 if (timeout >= 3000000) begin
                     errors = errors + 1;
                     $display("FAIL case %0d: blitter still busy after 3M clocks", cases);
@@ -141,6 +164,7 @@ module tb_blitter;
                 end
                 if (bench) $display("BENCH blit %0d: %0d clocks = %0d us", cases, timeout + 4, (timeout + 4) / 25);
                 repeat (3) @(posedge clk);
+                if (tok == "L") exp_idx = 6'bxxxxxx;             // a list leaves the register index at its last entry
                 if (dones != n + 1) begin
                     errors = errors + 1;
                     $display("FAIL case %0d: %0d done pulses, wanted 1", cases, dones - n);

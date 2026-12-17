@@ -73,6 +73,11 @@ module tb_top_smoke;
     endtask
 
     integer i;
+    task list_entry(input [7:0] b0, input [7:0] b1);
+        begin
+            bus_write(5'h03, b0); bus_write(5'h03, b1); bus_write(5'h03, 8'h00); bus_write(5'h03, 8'h00);
+        end
+    endtask
 
     // ---- VGA capture: pixel (line L, x) is 33*800 + L*800 + x clocks after the vsync pulse ends
     integer vsyncs = 0, cyc = 0, hs_frame = 0, hs_frame_done = 0;
@@ -148,7 +153,7 @@ module tb_top_smoke;
         bus_read(5'h09); expect8("ID[0] 'V'", 8'h56);
         bus_read(5'h0A); expect8("ID major", 8'h00);
         bus_read(5'h0B); expect8("ID minor", 8'h01);
-        bus_read(5'h0C); expect8("ID build", 8'h01);
+        bus_read(5'h0C); expect8("ID build", 8'h02);
         // DCSEL 62: bitstream family 'BLIT' (a stock VERA reads 'V',major,minor,build here)
         bus_write(5'h05, 8'h7C);
         bus_read(5'h09); expect8("FAMILY[0] 'B'", 8'h42);
@@ -158,7 +163,7 @@ module tb_top_smoke;
         // DCSEL 61: blitter interface version, capabilities, number of registers
         bus_write(5'h05, 8'h7A);
         bus_read(5'h09); expect8("BLT iface", 8'h01);
-        bus_read(5'h0A); expect8("BLT caps", 8'h1F);
+        bus_read(5'h0A); expect8("BLT caps", 8'h7F);
         bus_read(5'h0B); expect8("BLT nregs", 8'd23);
         bus_read(5'h0C); expect8("BLT reserved", 8'h00);
         bus_write(5'h05, 8'h00);
@@ -226,6 +231,40 @@ module tb_top_smoke;
         bus_read(5'h03); expect8("blit row 1 byte 1", 8'hFF);
         bus_read(5'h03); expect8("blit row 1 byte 2", 8'hFF);
         bus_read(5'h03); expect8("blit row 1 byte 3 untouched", 8'h55);
+
+        // ---- a command list with an oblique line, through the whole bus path: the list is at
+        // $9800 (entries of 4 bytes: flags | register index, data, 2 reserved); DST = the list
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h98); bus_write(5'h02, 8'h10);   // ADDR0 = $9800, increment 1
+        list_entry(8'h03, 8'h00);                                         // DBIT = 0
+        list_entry(8'h0C, 8'h00); list_entry(8'h0D, 8'h00);               // WM1 = 0 (a line is 1 pixel wide)
+        list_entry(8'h00, 8'h00); list_entry(8'h01, 8'h40); list_entry(8'h02, 8'h00);   // DST = $4000
+        list_entry(8'h08, 8'h50); list_entry(8'h09, 8'h00);               // DPITCH = 80
+        list_entry(8'h0E, 8'h07); list_entry(8'h0F, 8'h00);               // HM1 = L = 7
+        list_entry(8'h0A, 8'h07); list_entry(8'h0B, 8'h00);               // SPITCH = M = 7: 45 degrees
+        list_entry(8'h10, 8'h00);                                         // ROP = clear
+        list_entry(8'hC0 | 8'h11, 8'h08);                                 // MODE = LINE, then GO and END
+        bus_write(5'h1B, 8'h00);
+        bus_write(5'h1C, 8'h00); bus_write(5'h1C, 8'h98); bus_write(5'h1C, 8'h00);    // DST = $9800
+        bus_write(5'h06, 8'h08);                                          // IEN: blit done
+        bus_write(5'h1D, 8'h04);                                          // LISTGO
+        t = 0; got = 8'h80;
+        while (got[7] && t < 3000) begin bus_read(5'h1D); t = t + 1; end
+        if (got[7]) begin errors = errors + 1; $display("FAIL: list still BUSY"); end
+        if (irq_n) begin errors = errors + 1; $display("FAIL: no blit-done interrupt after the list"); end
+        bus_read(5'h07); expect_bits("ISR blit done (list)", 8'h08, 8'h08);
+        bus_write(5'h07, 8'h08);
+        bus_write(5'h06, 8'h00);
+        // the diagonal clears one pixel per row of the desktop ($AA on even rows, $55 on odd rows)
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h40); bus_write(5'h02, 8'hC0);   // ADDR0 = $4000, increment 80
+        bus_read(5'h03); expect8("line row 0", 8'h2A);
+        bus_read(5'h03); expect8("line row 1", 8'h15);
+        bus_read(5'h03); expect8("line row 2", 8'h8A);
+        bus_read(5'h03); expect8("line row 3", 8'h45);
+        bus_read(5'h03); expect8("line row 4", 8'hA2);
+        bus_read(5'h03); expect8("line row 5", 8'h51);
+        bus_read(5'h03); expect8("line row 6", 8'hA8);
+        bus_read(5'h03); expect8("line row 7", 8'h54);
+        bus_read(5'h03); expect8("line stops after 8 pixels", 8'hAA);
 
         // ---- layer 0 registers read back
         bus_write(5'h0D, 8'h04); bus_read(5'h0D); expect8("L0_CONFIG", 8'h04);
