@@ -1,7 +1,22 @@
 //`default_nettype none
+// Discovery, read through the DCSEL banks (CTRL = DCSEL << 1) at $09-$0C:
+//   DCSEL 63  'V', major, minor, build   release of the bitstream (the frame every
+//                                         VERA answers; stock 47.0.2 / 48.0.1 read
+//                                         47 / 48 as major: FX, audio, composite)
+//   DCSEL 62  'B','L','I','T'            this bitstream family.  A stock VERA
+//                                         reads 'V',major,minor,build here, so the
+//                                         first byte tells the two apart
+//   DCSEL 61  iface, caps, nregs, 0      version of the blitter interface (it grows
+//                                         on an incompatible register change), what is
+//                                         built in, number of blitter registers
 `define VERSION_MAJOR 8'd0
 `define VERSION_MINOR 8'd1
 `define VERSION_BUILD 8'd0
+`define BLIT_IFACE    8'd1
+// caps: bit 0 blitter, bit 1 8x8 pattern source, bit 2 copy with shift / ROP / REVX,
+//       bit 3 blit-done interrupt (IEN / ISR bit 3)
+`define BLIT_CAPS     8'h0F
+`define BLIT_NREGS    8'd23
 
 module top(
     input  wire       clk25,
@@ -84,6 +99,8 @@ module top(
     reg        irq_status_vsync_r,            irq_status_vsync_next;
     reg        irq_status_line_r,             irq_status_line_next;
     reg        irq_status_sprite_collision_r, irq_status_sprite_collision_next;
+    reg        irq_enable_blit_r,             irq_enable_blit_next;
+    reg        irq_status_blit_r,             irq_status_blit_next;
     reg  [8:0] irq_line_r,                    irq_line_next;
     reg        sprites_enabled_r,             sprites_enabled_next;
     reg        l0_enabled_r,                  l0_enabled_next;
@@ -140,6 +157,11 @@ module top(
     wire       spi_busy;
     wire [7:0] spi_rxdata;
 
+    wire  [7:0] blt_rd_index;
+    wire  [7:0] blt_rd_data;
+    wire  [7:0] blt_rd_status;
+    wire        blt_done;
+
     reg [7:0] rddata;
     always @* case (extbus_a)
         5'h00: rddata = vram_addr_select_r ? vram_addr_1_r[7:0] : vram_addr_0_r[7:0];
@@ -151,8 +173,8 @@ module top(
         5'h04: rddata = vram_data1_r;
         5'h05: rddata = {1'b0, dc_select_r, vram_addr_select_r};
 
-        5'h06: rddata = {irq_line_r[8], scanline[8], 3'b0, irq_enable_sprite_collision_r, irq_enable_line_r, irq_enable_vsync_r};
-        5'h07: rddata = {sprite_collisions,   1'b0,                        irq_status_sprite_collision_r, irq_status_line_r, irq_status_vsync_r};
+        5'h06: rddata = {irq_line_r[8], scanline[8], 2'b0, irq_enable_blit_r, irq_enable_sprite_collision_r, irq_enable_line_r, irq_enable_vsync_r};
+        5'h07: rddata = {sprite_collisions,   irq_status_blit_r,           irq_status_sprite_collision_r, irq_status_line_r, irq_status_vsync_r};
         5'h08: rddata = scanline[7:0];
 
         5'h09: begin
@@ -160,6 +182,8 @@ module top(
                 6'h0: rddata = {1'b0, sprites_enabled_r, l1_enabled_r, l0_enabled_r, 2'b0, video_output_mode_r};
                 6'h1: rddata = dc_active_hstart_r[9:2];
                 6'h2: rddata = {fx_transparency_enabled, 3'b0, fx_16bit_hop, fx_4bit_mode, 2'b0};
+                6'h3E: rddata = "B";
+                6'h3D: rddata = `BLIT_IFACE;
                 default: rddata = "V";
             endcase
         end
@@ -167,6 +191,8 @@ module top(
             case(dc_select_r)
                 6'h0: rddata = dc_hscale_r;
                 6'h1: rddata = dc_active_hstop_r[9:2];
+                6'h3E: rddata = "L";
+                6'h3D: rddata = `BLIT_CAPS;
                 default: rddata = `VERSION_MAJOR;
             endcase
         end
@@ -174,6 +200,8 @@ module top(
             case(dc_select_r)
                 6'h0: rddata = dc_vscale_r;
                 6'h1: rddata = dc_active_vstart_r[8:1];
+                6'h3E: rddata = "I";
+                6'h3D: rddata = `BLIT_NREGS;
                 default: rddata = `VERSION_MINOR;
             endcase
         end
@@ -181,6 +209,8 @@ module top(
             case(dc_select_r)
                 6'h0: rddata = dc_border_color_r;
                 6'h1: rddata = dc_active_vstop_r[8:1];
+                6'h3E: rddata = "T";
+                6'h3D: rddata = 8'h00;
                 default: rddata = `VERSION_BUILD;
             endcase
         end
@@ -201,10 +231,10 @@ module top(
         5'h19: rddata = l1_vscroll_r[7:0];
         5'h1A: rddata = {4'b0, l1_vscroll_r[11:8]};
 
-        // $1B-$1D were AUDIO_CTRL / AUDIO_RATE / AUDIO_DATA: free, read as 0
-        5'h1B: rddata = 8'h00;
-        5'h1C: rddata = 8'h00;
-        5'h1D: rddata = 8'h00;
+        // $1B-$1D were AUDIO_CTRL / AUDIO_RATE / AUDIO_DATA: now the blitter window
+        5'h1B: rddata = blt_rd_index;
+        5'h1C: rddata = blt_rd_data;
+        5'h1D: rddata = blt_rd_status;
 
         5'h1E: rddata = spi_rxdata;
         5'h1F: rddata = {spi_busy, 4'b0, spi_autotx_r, spi_slow_r, spi_select_r};
@@ -271,6 +301,8 @@ module top(
         irq_status_line_next             = irq_status_line_r;
         irq_status_sprite_collision_next = irq_status_sprite_collision_r;
         irq_line_next                    = irq_line_r;
+        irq_enable_blit_next             = irq_enable_blit_r;
+        irq_status_blit_next             = irq_status_blit_r;
         sprites_enabled_next             = sprites_enabled_r;
         l0_enabled_next                  = l0_enabled_r;
         l1_enabled_next                  = l1_enabled_r;
@@ -411,12 +443,14 @@ module top(
 
         if (do_write && access_addr == 5'h06) begin
             irq_line_next[8]                 = write_data[7];
+            irq_enable_blit_next             = write_data[3];
             irq_enable_sprite_collision_next = write_data[2];
             irq_enable_line_next             = write_data[1];
             irq_enable_vsync_next            = write_data[0];
         end
         if (do_write && access_addr == 5'h07) begin
             // Clear status bits
+            irq_status_blit_next             = irq_status_blit_r             & !write_data[3];
             irq_status_sprite_collision_next = irq_status_sprite_collision_r & !write_data[2];
             irq_status_line_next             = irq_status_line_r             & !write_data[1];
             irq_status_vsync_next            = irq_status_vsync_r            & !write_data[0];
@@ -425,6 +459,9 @@ module top(
             irq_line_next[7:0] = write_data;
         end
 
+        if (blt_done) begin
+            irq_status_blit_next = 1;
+        end
         if (sprcol_irq) begin
             irq_status_sprite_collision_next = 1;
         end
@@ -496,6 +533,8 @@ module top(
             irq_status_vsync_r            <= 0;
             irq_status_line_r             <= 0;
             irq_status_sprite_collision_r <= 0;
+            irq_enable_blit_r             <= 0;
+            irq_status_blit_r             <= 0;
             irq_line_r                    <= 0;
             spi_select_r                  <= 0;
             spi_slow_r                    <= 0;
@@ -544,6 +583,8 @@ module top(
             irq_status_vsync_r            <= irq_status_vsync_next;
             irq_status_line_r             <= irq_status_line_next;
             irq_status_sprite_collision_r <= irq_status_sprite_collision_next;
+            irq_enable_blit_r             <= irq_enable_blit_next;
+            irq_status_blit_r             <= irq_status_blit_next;
             irq_line_r                    <= irq_line_next;
             spi_select_r                  <= spi_select_next;
             spi_slow_r                    <= spi_slow_next;
@@ -612,6 +653,14 @@ module top(
     wire        spr_strobe;
     wire        spr_ack;
 
+    wire [14:0] blt_addr;
+    wire [31:0] blt_rddata;
+    wire        blt_strobe;
+    wire        blt_write;
+    wire  [3:0] blt_lane;
+    wire  [7:0] blt_wrdata;
+    wire        blt_ack;
+
     vram_if vram_if(
         .clk(clk),
 
@@ -641,7 +690,40 @@ module top(
         .if3_addr(spr_addr),
         .if3_rddata(spr_rddata),
         .if3_strobe(spr_strobe),
-        .if3_ack(spr_ack));
+        .if3_ack(spr_ack),
+
+        // Interface 4 - blitter (lowest priority)
+        .if4_addr(blt_addr),
+        .if4_write(blt_write),
+        .if4_lane(blt_lane),
+        .if4_wrdata(blt_wrdata),
+        .if4_rddata(blt_rddata),
+        .if4_strobe(blt_strobe),
+        .if4_ack(blt_ack));
+
+    //////////////////////////////////////////////////////////////////////////
+    // Blitter (registers $1B-$1D)
+    //////////////////////////////////////////////////////////////////////////
+    blitter blitter(
+        .clk(clk),
+        .rst(reset),
+
+        .do_write(do_write),
+        .do_read(do_read),
+        .access_addr(access_addr),
+        .write_data(write_data),
+        .rd_index(blt_rd_index),
+        .rd_data(blt_rd_data),
+        .rd_status(blt_rd_status),
+        .done_pulse(blt_done),
+
+        .bus_addr(blt_addr),
+        .bus_strobe(blt_strobe),
+        .bus_write(blt_write),
+        .bus_lane(blt_lane),
+        .bus_wrdata(blt_wrdata),
+        .bus_rddata(blt_rddata),
+        .bus_ack(blt_ack));
 
     //////////////////////////////////////////////////////////////////////////
     // Renderers
@@ -1041,8 +1123,8 @@ module top(
     //////////////////////////////////////////////////////////////////////////
     // IRQ
     //////////////////////////////////////////////////////////////////////////
-    wire [2:0] irq_enable = {irq_enable_sprite_collision_r, irq_enable_line_r, irq_enable_vsync_r};
-    wire [2:0] irq_status = {irq_status_sprite_collision_r, irq_status_line_r, irq_status_vsync_r};
+    wire [3:0] irq_enable = {irq_enable_blit_r, irq_enable_sprite_collision_r, irq_enable_line_r, irq_enable_vsync_r};
+    wire [3:0] irq_status = {irq_status_blit_r, irq_status_sprite_collision_r, irq_status_line_r, irq_status_vsync_r};
 
     assign extbus_irq_n = (irq_status & irq_enable) == 0;
 

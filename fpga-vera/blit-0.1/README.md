@@ -29,8 +29,8 @@ indirizzo di ADDR0/ADDR1. Registri: stessi 32 indirizzi.
 | Cosa | Com'e' ora |
 | --- | --- |
 | Pin audio | Collegati e pilotati: `i2s_idle.v` genera LRCK (clk/512) e BCK (clk/2) identici a `dacif.v`, dati sempre 0 (silenzio). `test/run.sh` li confronta ciclo per ciclo con l'originale. |
-| `$1B-$1D` (ex AUDIO_*) | Liberi: leggono 0, le scritture non hanno effetto. |
-| IEN bit 3, ISR bit 4 (ex audio FIFO) | Liberi: leggono 0. |
+| `$1B-$1D` (ex AUDIO_*) | Finestra dei registri del blitter (vedi sotto). |
+| IEN bit 3, ISR bit 3 (ex audio FIFO) | Ora: interrupt "blit finito" (vedi il blitter). |
 | DC_VIDEO modo di uscita | 1 = VGA; ogni altro valore = video spento (2 e 3 erano composite). |
 | DC_VIDEO bit 3 e 2 (interlace, chroma disable) | Leggono 0, ignorati. |
 | DC_VIDEO bit 7 (Current Field) | Legge 0: non ci sono piu' i campi del composite. |
@@ -43,17 +43,109 @@ indirizzo di ADDR0/ADDR1. Registri: stessi 32 indirizzi.
 | Ricerca degli sprite (`sprite_renderer.v`) | 3 clock per sprite invece di 1: indirizzo da registro, poi confronto di riga registrato (`hit_r`), poi decisione. Serve a far chiudere il timing; l'immagine e' identica (test `sprites`), cambia solo il momento in cui uno sprite viene trovato nella riga. Su 128 sprite vuoti la ricerca costa 384 clock invece di 128, dentro il budget di 798 clock a riga. |
 | VRAM `$1F9C0-$1F9FF` (era il PSG) | VRAM normale: nibble, 4 bit e trasparenza valgono anche li'. |
 | Scritture a 32 bit (clear / scroll con la cache) | Non esistono piu': ogni scrittura e' un byte (o un nibble). |
+| Uscita video (`composer.v`, `video_vga.v`) | Un registro in piu' sul pixel mescolato (`display_data`) e sincronismi ritardati di un clock in piu' (3 stadi invece di 2): i pixel e HSYNC/VSYNC si spostano insieme, l'immagine sui pin VGA e' identica (test `sprites`, `top`). Toglie dal percorso critico la catena buffer riga sprite -> priorita' dei layer -> palette. |
+| Layer renderer (`layer_renderer.v`) | La voce di mappa di 16 bit del tile corrente e' un registro (`cur_map_data`) caricato quando arriva la parola di mappa e quando si passa alla seconda voce della stessa parola, invece di un multiplexer sul contatore di tile. Stessi pixel e **stessi clock per riga** del renderer originale (test `layers`). Una scrittura di HSCROLL a meta' riga puo' ora cambiare la selezione della voce solo alla voce successiva (prima subito): la riga in corso e' comunque scorretta. |
 | Latenza dei registri | +40 ns (registro di pipeline sul bus), contro almeno 2,2 us tra due accessi della CPU a 1,79 MHz. |
-| Identita' (DCSEL 63) | `'V', 0, 1, 0` (era `'V', 48, 0, 1`). |
+| Identita' (DCSEL 63) | `'V', 0, 1, 0` (era `'V', 48, 0, 1`); in piu' DCSEL 62 e 61: vedi "Discovery". |
 | `sprite_line_buffer.v` | Tolto un `assign` duplicato che Radiant accettava e Yosys no. |
+
+## Discovery: quale bitstream, quale versione
+
+Il software usa gia' la discovery della VERA: con CTRL = `$7E` (DCSEL 63) i
+registri `$09-$0C` leggono `'V', major, minor, build`. `WAIT_VERA` e la riga di
+versione dell'handler PBI, e `vera_detect()` (`vera-tests/vera_detect.h`), si
+basano su quel frame. Il bitstream lo mantiene e ne aggiunge due nello stesso
+stile (letti da `$09-$0C`):
+
+| DCSEL (CTRL) | Contenuto | Significato |
+| --- | --- | --- |
+| 63 (`$7E`) | `'V'`, major, minor, build | Release del bitstream: blit-0.1 legge `'V', 0, 1, 0`. Il firmware standard legge 47 o 48 come major (FX, audio, composite). |
+| 62 (`$7C`) | `'B','L','I','T'` | Famiglia. Una VERA standard legge qui `'V'`, major, minor, build: il primo byte distingue i due. |
+| 61 (`$7A`) | iface, caps, nregs, 0 | `iface` = versione dell'interfaccia del blitter (sale a ogni modifica incompatibile dei registri: un driver per iface 1 deve rifiutare iface 2). `caps` = cosa c'e' dentro: bit 0 blitter, 1 sorgente a pattern 8x8, 2 copia con shift/ROP/REVX, 3 interrupt di fine blit. `nregs` = numero di registri del blitter (indici `0..nregs-1`). |
+
+Regole per chi cambia il bitstream: ogni build con un comportamento diverso
+alza `build` (o `minor`) in `top.v` (`VERSION_*`); una modifica incompatibile dei
+registri del blitter alza `BLIT_IFACE`; una funzione nuova aggiunge un bit di
+`BLIT_CAPS` (e `BLIT_NREGS` se aggiunge registri). Il test `top` controlla i tre frame.
+
+Lato software, in `vera_detect.h`: `vera_identify()` (riempie `vera_ident_t` con
+famiglia, release, iface, caps, nregs), `vera_detect_blit()` (accetta solo la
+famiglia BLIT) e `vera_detect_any()`. `vera_detect()` resta quello di prima e
+**rifiuta** il blit (major < 47): i programmi che lo usano vogliono gli FX.
+
+## Blitter 1 bpp
+
+Master della VRAM a priorita' piu' bassa (`if4` di `vram_if.v`: CPU, layer e
+sprite passano sempre prima). Lavora a byte, con scritture a corsia (un byte, o
+una parola intera nei riempimenti) e legge la destinazione solo quando serve
+(ROP che la usa o byte di bordo con maschera parziale).
+
+**Registri** (finestra su `$1B-$1D`, in `blitter.v`):
+
+| Reg | Funzione |
+| --- | --- |
+| `$1B` | Indice del registro del blitter (6 bit), auto-incremento dopo ogni accesso a `$1C`. |
+| `$1C` | Dato del registro indicato (lettura e scrittura). |
+| `$1D` | Scrittura: bit 0 = GO, bit 1 = ABORT. Lettura: bit 7 = BUSY. |
+
+Le scritture ai registri durante BUSY vengono **ignorate** (GO compreso).
+
+| Indice | Registro |
+| --- | --- |
+| 00-02 | `DST` (17 bit): indirizzo del primo byte della prima riga |
+| 03 | `DBIT` (0-7): pixel nel primo byte, 0 = il piu' a sinistra (bit 7) |
+| 04-07 | `SRC`, `SBIT`, come sopra per la sorgente |
+| 08-09, 0A-0B | `DPITCH`, `SPITCH`: byte tra due righe, **con segno**, 16 bit |
+| 0C-0D | `WM1` (12 bit): larghezza in pixel - 1 (le coordinate inclusive di GEOS: `x1 - x0`) |
+| 0E-0F | `HM1` (12 bit): altezza in righe - 1 |
+| 10 | `ROP` (4 bit): risultato = `ROP[{src, dst}]` |
+| 11 | `MODE`: bit 1:0 sorgente (0 byte costante `K`, 1 pattern 8x8, 2/3 copia dalla VRAM); bit 2 `REVX` (byte di una riga da destra a sinistra) |
+| 12 | `K`: byte costante |
+| 13-15 | `PAT`: indirizzo (multiplo di 8) degli 8 byte del pattern |
+| 16 | `PHASE` (0-7): riga del pattern usata dalla prima riga (la `y & 7` di GEOS) |
+
+ROP: `C` copia, `E` OR, `6` XOR, `8` AND, `2` dst AND NOT src, `5` NOT dst, `3`
+NOT src, `F` tutto a 1, `0` tutto a 0. Costante e pattern sono allineati ai byte
+dello schermo (il pixel x usa il bit `7 - (x & 7)`), come i pattern di GEOS.
+Una copia scorre di `SBIT - DBIT` bit con un imbuto tra byte adiacenti; le
+maschere di bordo lasciano intatti i pixel fuori dal rettangolo.
+
+**Sovrapposizioni**: se destinazione e sorgente si sovrappongono e la
+destinazione sta dopo la sorgente in memoria, usare `REVX`, passare gli indirizzi
+dell'**ultima** riga e i pitch negativi; altrimenti avanti. Le righe di
+destinazione non devono sovrapporsi tra loro.
+Il blit non legge mai due volte lo stesso byte sorgente; legge un byte sorgente
+in piu' ai bordi (non cambia i pixel scritti).
+
+**Prestazioni** (simulate, 25 MHz, qualche punto percento di cicli RAM presi dal
+video; una CPU a 1 MHz impiega circa 0,5 s per un'operazione a schermo intero):
+
+| Operazione | Tempo |
+| --- | --- |
+| Riempimento schermo 640x480, colore pieno | 2,3 ms |
+| Riempimento schermo con pattern 8x8 | 2,4 ms |
+| Inversione (XOR) dello schermo | 9,6 ms |
+| Copia 640x400, allineata | 6,7 ms |
+| Copia 640x400, con shift di 3 bit | 8,0 ms (un clock in piu' per byte per l'imbuto) |
+| Scroll di 4 righe di 600x300 (allineato) | 4,7 ms |
+| XOR di un rettangolo 200x100 | 0,64 ms |
+| Glifo 8x16 (OR) | 13 us |
+| Icona 16x16 con shift | 18 us |
+
+L'interrupt "blit finito" e' ISR bit 3 (abilitato da IEN bit 3, azzerato scrivendo 1).
 
 ## Build e test
 
     ./build.sh          # Yosys + nextpnr-ice40 + icepack, out/blit.bin
-    test/run.sh         # tutti i test (Icarus Verilog); anche: i2s | addr | top
+    test/run.sh         # tutti i test (Icarus Verilog); anche: i2s | addr | top | sprites | blit | layers
+    test/gatelevel.sh   # dopo ./build.sh: il netlist sintetizzato con lo smoke test `top` (lento)
 
 `NEXTPNR_ARGS="--seed 7" ./build.sh` per altri esiti di placement.
-Se il timing a 25 MHz non e' rispettato non viene scritto nessun `.bin`.
+Non viene scritto nessun `.bin` se il timing a 25 MHz non e' rispettato **o se
+l'Fmax di nextpnr e' sotto `MIN_FMAX`** (28,0 MHz di default: margine del 12%
+sul clock di 25,0 MHz; `MIN_FMAX=29 ./build.sh` per alzarlo).
+La sintesi usa il flusso abc9 di Yosys (predefinito): 130 LC in piu' di
+`-noabc9` ma 2-3 MHz in piu' di Fmax.
 
 Test (`test/`):
 
@@ -67,6 +159,22 @@ Test (`test/`):
 - `top`: `top` intero dai soli pin del bus: identita', registri, VRAM con
   auto-incremento su DATA0 e DATA1, IRQ di vertical blank, 525 righe per
   quadro e tre righe di un bitmap 640x480 a 1 bpp sui pin VGA.
+- `blit`: il blitter (con `vram_if` e la RAM) contro il modello C
+  `blit_model.c`: 6000 blit casuali (riempimenti costanti e a pattern, copie con
+  shift, sovrapposte in avanti e indietro, ogni ROP, pitch negativi, bordi) con
+  tre livelli di contesa della RAM da parte di lettori casuali; dopo ogni blit
+  si confronta la finestra toccata, alla fine tutta la VRAM. Il modello lavora
+  pixel per pixel, sapendo nulla di byte e maschere: e' la specifica. Con
+  guasti iniettati (maschera di bordo, direzione, imbuto, percorso veloce, ROP
+  indipendente dalla destinazione) il test fallisce. `+BENCH=1` stampa i cicli
+  per blit (`bench_gen.py`).
+- `layers`: `layer_renderer.v` contro una copia del renderer originale
+  (`layer_renderer_ref.v`), in tutti i modi (1/2/4/8 bpp, tile e bitmap, 8/16
+  di larghezza e altezza, flip, scroll, dimensioni di mappa) con 1, 3 e 4 clock
+  di latenza della RAM, 3600 righe: stessi pixel nel buffer riga e mai piu'
+  clock per riga (il caso peggiore, 8 bpp tile, e' a 772 clock su 800 con RAM
+  ideale: un clock in piu' per tile non entra). Con due guasti iniettati nella
+  voce di mappa il test fallisce.
 - `sprites`: un quadro con sei sprite (4 bpp, da 8x8 a 64x64, flip, righe
   condivise, uno con indice 100) hashato pixel per pixel sui pin VGA. Il valore
   di riferimento e' l'hash del quadro disegnato dal codice sprite di 48.0.1
@@ -76,37 +184,57 @@ Test (`test/`):
 
 ## Stato (2026-12-17)
 
-Sintesi e place and route con Yosys 0.52 / nextpnr:
+Sintesi e place and route con la toolchain di `~/oss-cad-suite` (Yosys 0.57,
+nextpnr 0.9; il `yosys` di sistema, 0.9, e' troppo vecchio: non usarlo):
 
-| Risorsa | Uso |
-| --- | --- |
-| LC | 3598 / 5280 (68%) |
-| EBR | 17 / 30 |
-| DSP | 0 / 8 |
-| SPRAM | 4 / 4 (la VRAM da 128 KB) |
+| Risorsa | Con il blitter | Senza (commit `579fca5`, stessa toolchain) |
+| --- | --- | --- |
+| LC | 4921 / 5280 (93%) | 3592 (68%) |
+| EBR | 17 / 30 | 17 |
+| DSP | 0 / 8 | 0 |
+| SPRAM | 4 / 4 (la VRAM da 128 KB) | 4 |
+| Fmax (nextpnr, contro 25 MHz) | **31,2 MHz** (peggiore di 24 seed: **29,5 MHz**) | 27,0 MHz |
 
-**Il timing chiude: 27,20 MHz contro 25** (nextpnr, un solo seed, senza
-opzioni). `build.sh` scrive `out/blit.bin` (104 KB, non nel repo: `out/` e'
-ignorato). **Mai programmato su una scheda.**
-La storia dei percorsi critici (nextpnr):
+`build.sh` scrive `out/blit.bin` (104 KB, non nel repo: `out/` e' ignorato).
+**Mai programmato su una scheda.**
+
+**Il margine di timing e' del 18-25%** (clock 25,0 MHz): 24 seed di nextpnr danno
+tra 29,5 e 32,6 MHz, il `build.sh` standard 31,2 MHz, e `build.sh` rifiuta una
+build sotto 28,0 MHz. Come ci si e' arrivati (partendo da 25,5 MHz con 2% di
+margine, un seed su sei sotto i 25):
+
+1. Registro sul pixel mescolato del composer e sincronismi ritardati di un clock
+   in piu' (`video_vga.v`): taglia il percorso da 39 ns buffer riga sprite ->
+   priorita' dei layer -> palette (25,5 -> 27,6 MHz).
+2. Flusso abc9 di Yosys invece di `-noabc9` (+2-3 MHz, +130 LC).
+3. Voce di mappa del tile in un registro nel layer renderer (percorso
+   contatore di tile -> voce di mappa -> indirizzo del tile -> `bus_addr`, 9
+   livelli di LUT); senza clock in piu' per tile (un clock in piu' fa uscire dalla
+   riga il caso 8 bpp tile: provato e scartato) -> 29-32 MHz.
+4. Nel blitter, registro sul byte sorgente letto prima dell'imbuto (percorso
+   uscita RAM -> imbuto -> ROP); costa un clock per byte solo nelle copie con
+   shift, non in quelle allineate ne' nei riempimenti.
+
+Prima di ogni modifica si controlla con piu' seed (`NEXTPNR_ARGS="--seed N"`,
+nextpnr e' deterministico a parita' di seed ma il piazzamento cambia molto da un
+seed all'altro): il numero che conta e' il peggiore, non quello di un seed.
+
+Storia dei percorsi critici (nextpnr, toolchain precedente):
 cache FX sul bus (23,64 MHz) -> pipeline sul bus e cache tolta, ADDR1 con le
 due somme (23,49 MHz) -> line draw/affine/poligoni tolti, ma il limite
 passa nello sprite renderer (20,5 MHz): uscita della RAM attributi sprite ->
 confronto di riga `ydiff` -> macchina a stati -> indirizzo della stessa RAM,
 tutto in un clock -> ricerca sprite a tre fasi con indirizzo e `hit_r`
-registrati (27,20 MHz). Il risultato di nextpnr dipende da seed e piazzamento,
-quindi il margine (8%) va riverificato a ogni modifica.
+registrati (27,20 MHz) -> blitter (25,5 MHz, toolchain nuova) -> composer e
+sincronismi (27,6) -> abc9 e layer renderer (29,5 nel peggiore di 24 seed).
 
-Non ancora fatto: prova su scheda, blitter, cursore, emulatori,
-documentazione dei registri.
+Non ancora fatto: prova su scheda, cursore, emulatori.
 
 ## Da fare
 
-1. Provare `out/blit.bin` su una scheda reale (il timing chiude in nextpnr a
-   27,20 MHz, ma non e' mai stato programmato): stessi pin, stessi 32 registri.
-2. Blitter 1 bpp (fill, copia con shift, maschere sui bordi, ROP, direzione
-   per le sovrapposizioni, clipping) come master a priorita' piu' bassa di
-   `vram_if.v`, con un modello C di riferimento.
-3. Cursore con forma software (sprite esistenti, poi eventualmente un'unita'
+1. Provare `out/blit.bin` su una scheda reale: stessi pin, stessi 32 registri.
+2. Cursore con forma software (sprite esistenti, poi eventualmente un'unita'
    dedicata con modo "inverti").
-4. Documentazione dei registri ed emulatori atari800, a2emu, VICE (dopo).
+3. Linee oblique e BitBlt con maschera a tre operandi, se serviranno a GEOS.
+4. Emulatori atari800, a2emu, VICE (dal modello `test/blit_model.c`) e nuovo
+   `VERA.SYS` / driver GEOS sulla discovery (`vera_detect_blit()`).

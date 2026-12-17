@@ -71,11 +71,11 @@ module video_vga(
     assign next_frame = h_last && v_last2;
     assign next_line = h_last;
 
-    // Compensate pipeline delays
-    reg [1:0] hsync_r, vsync_r, active_r;
-    always @(posedge clk) hsync_r  <= {hsync_r[0], hsync};
-    always @(posedge clk) vsync_r  <= {vsync_r[0], vsync};
-    always @(posedge clk) active_r <= {active_r[0], active};
+    // Compensate pipeline delays (line buffer read, composer register, palette read)
+    reg [2:0] hsync_r, vsync_r, active_r;
+    always @(posedge clk) hsync_r  <= {hsync_r[1:0], hsync};
+    always @(posedge clk) vsync_r  <= {vsync_r[1:0], vsync};
+    always @(posedge clk) active_r <= {active_r[1:0], active};
 
     always @(posedge clk or posedge rst) begin
         if (rst) begin
@@ -86,7 +86,7 @@ module video_vga(
             vga_vsync <= 1;
 
         end else begin
-            if (active_r[1]) begin
+            if (active_r[2]) begin
                 vga_r <= palette_rgb_data[11:8];
                 vga_g <= palette_rgb_data[7:4];
                 vga_b <= palette_rgb_data[3:0];
@@ -96,8 +96,8 @@ module video_vga(
                 vga_b <= 4'd0;
             end
 
-            vga_hsync <= ~hsync_r[1];
-            vga_vsync <= ~vsync_r[1];
+            vga_hsync <= ~hsync_r[2];
+            vga_vsync <= ~vsync_r[2];
         end
     end
 

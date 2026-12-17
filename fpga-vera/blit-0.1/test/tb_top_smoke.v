@@ -114,7 +114,53 @@ module tb_top_smoke;
         bus_read(5'h0A); expect8("ID major", 8'h00);
         bus_read(5'h0B); expect8("ID minor", 8'h01);
         bus_read(5'h0C); expect8("ID build", 8'h00);
+        // DCSEL 62: bitstream family 'BLIT' (a stock VERA reads 'V',major,minor,build here)
+        bus_write(5'h05, 8'h7C);
+        bus_read(5'h09); expect8("FAMILY[0] 'B'", 8'h42);
+        bus_read(5'h0A); expect8("FAMILY[1] 'L'", 8'h4C);
+        bus_read(5'h0B); expect8("FAMILY[2] 'I'", 8'h49);
+        bus_read(5'h0C); expect8("FAMILY[3] 'T'", 8'h54);
+        // DCSEL 61: blitter interface version, capabilities, number of registers
+        bus_write(5'h05, 8'h7A);
+        bus_read(5'h09); expect8("BLT iface", 8'h01);
+        bus_read(5'h0A); expect8("BLT caps", 8'h0F);
+        bus_read(5'h0B); expect8("BLT nregs", 8'd23);
+        bus_read(5'h0C); expect8("BLT reserved", 8'h00);
         bus_write(5'h05, 8'h00);
+
+        // ---- blitter through the bus window $1B-$1D: fill 20x2 pixels at $2000, bit offset 3
+        bus_write(5'h1B, 8'h00);                                          // index 0, auto-increment
+        bus_write(5'h1C, 8'h00); bus_write(5'h1C, 8'h20); bus_write(5'h1C, 8'h00); bus_write(5'h1C, 8'h03);  // DST = $2000, DBIT = 3
+        bus_write(5'h1C, 8'h00); bus_write(5'h1C, 8'h00); bus_write(5'h1C, 8'h00); bus_write(5'h1C, 8'h00);  // SRC, SBIT
+        bus_write(5'h1C, 8'h50); bus_write(5'h1C, 8'h00);                 // DPITCH = 80
+        bus_write(5'h1C, 8'h50); bus_write(5'h1C, 8'h00);                 // SPITCH = 80
+        bus_write(5'h1C, 8'd19); bus_write(5'h1C, 8'h00);                 // WM1 = 19 (20 pixels)
+        bus_write(5'h1C, 8'd1);  bus_write(5'h1C, 8'h00);                 // HM1 = 1 (2 rows)
+        bus_write(5'h1C, 8'h0C);                                          // ROP = copy
+        bus_write(5'h1C, 8'h00);                                          // MODE = constant byte
+        bus_write(5'h1C, 8'hFF);                                          // K = $FF
+        bus_write(5'h06, 8'h08);                                          // IEN: blit done
+        bus_write(5'h1D, 8'h01);                                          // GO
+        t = 0; got = 8'h80;
+        while (got[7] && t < 100) begin bus_read(5'h1D); t = t + 1; end
+        if (got[7]) begin errors = errors + 1; $display("FAIL: blitter still BUSY"); end
+        if (irq_n) begin errors = errors + 1; $display("FAIL: no blit-done interrupt"); end
+        bus_read(5'h07); expect_bits("ISR blit done", 8'h08, 8'h08);
+        bus_write(5'h07, 8'h08);
+        #1000;
+        if (!irq_n) begin errors = errors + 1; $display("FAIL: IRQ not released after clearing ISR bit 3"); end
+        bus_write(5'h06, 8'h00);
+        bus_write(5'h1B, 8'h03); bus_read(5'h1C); expect8("BLT DBIT read back", 8'h03);
+        bus_read(5'h1C); expect8("BLT SRC[7:0] (auto-increment on read)", 8'h00);
+        bus_write(5'h00, 8'h00); bus_write(5'h01, 8'h20); bus_write(5'h02, 8'h10);   // ADDR0 = $2000, increment 1
+        bus_read(5'h03); expect8("blit row 0 byte 0", 8'h1F);
+        bus_read(5'h03); expect8("blit row 0 byte 1", 8'hFF);
+        bus_read(5'h03); expect8("blit row 0 byte 2", 8'hFE);
+        bus_read(5'h03); expect8("blit row 0 byte 3 untouched", 8'h00);
+        bus_write(5'h00, 8'h50); bus_write(5'h01, 8'h20);                            // ADDR0 = $2050
+        bus_read(5'h03); expect8("blit row 1 byte 0", 8'h1F);
+        bus_read(5'h03); expect8("blit row 1 byte 1", 8'hFF);
+        bus_read(5'h03); expect8("blit row 1 byte 2", 8'hFE);
 
         // ---- layer 0 registers read back
         bus_write(5'h0D, 8'h04); bus_read(5'h0D); expect8("L0_CONFIG", 8'h04);
@@ -169,7 +215,7 @@ module tb_top_smoke;
         if (line_px[2] !== want2) begin errors = errors + 1; $display("FAIL: VGA line 2 (0xF0 pattern) differs: %h", line_px[2]); end
         if (hs_frame != 525) begin errors = errors + 1; $display("FAIL: %0d hsync pulses in a frame, wanted 525", hs_frame); end
 
-        if (errors == 0) $display("PASS top smoke: identity, registers, VRAM, VSYNC IRQ, 640x480 1bpp on VGA (525 lines per frame)");
+        if (errors == 0) $display("PASS top smoke: identity, registers, blitter window and IRQ, VRAM, VSYNC IRQ, 640x480 1bpp on VGA (525 lines per frame)");
         else             $display("FAIL top smoke: %0d errors", errors);
         $finish;
     end

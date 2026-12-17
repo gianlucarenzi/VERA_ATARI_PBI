@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-17.
+Ultimo aggiornamento: 2026-12-17 (blitter 1 bpp fatto e provato in simulazione).
 
 ## Progetti in questo repo
 
@@ -82,33 +82,90 @@ nextpnr dipende da seed e piazzamento: riverificare a ogni modifica.
 Non fatto: prova su scheda (mai programmata), blitter, cursore, emulatori,
 documentazione dei registri.
 
+## Blitter e discovery (2026-12-17, seconda sessione)
+
+Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
+"Blitter 1 bpp"). In breve:
+
+- **Blitter 1 bpp** (`src/blitter.v`): master di `vram_if` a priorita' piu' bassa
+  (`if4`), registri su `$1B` (indice, auto-incremento) / `$1C` (dato) / `$1D`
+  (GO, ABORT / BUSY). Fill con colore pieno o pattern 8x8, copia con shift di bit
+  e maschere di bordo, ROP a 16 funzioni, pitch con segno, `REVX` per le
+  sovrapposizioni, IRQ di fine blit su IEN/ISR bit 3. Riempimenti a parola
+  intera (4 byte per scrittura).
+- **Discovery** (richiesta dell'utente: il software deve poter sapere quale
+  bitstream e quale versione): DCSEL 63 resta `'V', major, minor, build`
+  (blit-0.1 = `'V',0,1,0`, il frame che gia' usano `WAIT_VERA`, la riga di
+  versione dell'handler e `vera_detect()`); DCSEL 62 = `'BLIT'` (famiglia; una
+  VERA standard legge `'V'` li'); DCSEL 61 = versione interfaccia del blitter,
+  capacita', numero registri. Costanti `VERSION_*`, `BLIT_IFACE`, `BLIT_CAPS`,
+  `BLIT_NREGS` in testa a `top.v`: **vanno aggiornate a ogni modifica** (regole
+  nel README). `vera-tests/vera_detect.h`: `vera_identify()`,
+  `vera_detect_blit()`, `vera_detect_any()` nuovi; `vera_detect()` invariato e
+  **rifiuta** il blit (major < 47).
+- **Modello di riferimento** `test/blit_model.c`: lavora pixel per pixel ed e' la
+  specifica; genera anche i casi per `test/tb_blitter.v`. Base per gli emulatori.
+- **Test**: `test/run.sh` (tutti PASS): i2s, addr, top (con i frame di identita'),
+  sprites, blit (6000 blit casuali, tre livelli di contesa della RAM, confronto
+  con il modello dopo ogni blit e su tutta la VRAM; cinque guasti iniettati
+  vengono tutti scoperti) e layers (`layer_renderer.v` contro la copia
+  `test/layer_renderer_ref.v` dell'originale: stessi pixel e stessi clock per
+  riga in tutti i modi; guasti iniettati scoperti). Prestazioni simulate:
+  riempimento schermo 2,3 ms, copia 640x400 allineata 6,7 ms (con shift 8,0),
+  glifo 8x16 13 us.
+- Il modello di simulazione `main_ram.v` (ramo Icarus) non scriveva la meta' alta
+  della VRAM (indice a 15 bit su un array da 16384): corretto. Il ramo
+  sintetizzabile era gia' giusto.
+- **Timing (richiesta esplicita dell'utente: 25,0 MHz SEMPRE)**: con la toolchain di
+  `~/oss-cad-suite` (Yosys 0.57, nextpnr 0.9) il progetto ha 4921 LC su 5280 (93%)
+  e chiude a **31,2 MHz** con il `build.sh` standard; su 24 seed il peggiore e'
+  **29,5 MHz** (+18% sui 25,0), il migliore 32,6. `build.sh` rifiuta una build
+  sotto `MIN_FMAX` (28,0 MHz). Partenza: 25,5 MHz con il blitter (2% di margine,
+  un seed su sei sotto 25). Interventi, tutti con i test invariati:
+  registro sul pixel mescolato del composer + sincronismi ritardati di un clock
+  (`composer.v`, `video_vga.v`); sintesi abc9 (predefinita, non `-noabc9`:
+  +130 LC, +2-3 MHz); voce di mappa del tile registrata in `layer_renderer.v`
+  (`cur_map_data`, zero clock in piu': un clock per tile farebbe uscire dalla riga
+  il caso 8 bpp tile, 772 clock su 800 con RAM ideale: provato e scartato);
+  registro sul byte sorgente prima dell'imbuto nel blitter (stato `S_FUN`, +1
+  clock per byte solo nelle copie con shift). Per ogni modifica futura: provare
+  piu' seed, conta il peggiore. Percorso critico oggi: ancora nei renderer dei
+  layer (contatori di tile -> indirizzo), 9-10 livelli di LUT con molto routing
+  (92% di LC = congestione).
+- Verifica post-sintesi (`test/gatelevel.sh`): il netlist di `out/blit.json`
+  (abc9) simulato con `cells_sim.v` di Yosys e `tb_top_smoke.v`: PASS sul netlist
+  finale (la SPRAM del modello parte a `x`, lo script la azzera come l'RTL).
+  Con il 93% di LC usati il timing peggiora in fretta se si aggiunge logica.
+
 ## Prossimi passi (in ordine)
 
-1. Provare `out/blit.bin` su una scheda reale (pin e 32 registri invariati:
+1. (fatto, margine 18-25%: vedi "Timing") Se serve altro spazio/margine: togliere
+   cio' che il 1 bpp non usa (layer 1, modi tile/testo: decisione dell'utente;
+   senza layer 1 si guadagnano ~800 LC e ~1,5 MHz).
+2. Provare `out/blit.bin` su una scheda reale (pin e 32 registri invariati:
    `check_pins.py` lo garantisce sul sorgente, non sulla scheda).
-2. Blitter a 1 bpp come master a priorita' piu' bassa in `vram_if.v`
-   (CPU e video hanno priorita'): fill con pattern, copia rettangolare con
-   shift al bit, maschere sui bordi, ROP a due ingressi, direzione per le
-   sovrapposizioni, clipping. Comando: descrittori in VRAM e un registro GO
-   (i registri liberi sono `$1B-$1D`; il banco DCSEL da' 64 gruppi da 4);
-   IRQ "blit finito" sul bit audio liberato di IEN/ISR.
-   Stima non misurata: ~600-1000 LC; copia a schermo intero ~1 ms contro
-   ~300 ms di una CPU a 1 MHz.
 3. Cursore: sprite hardware esistenti (4 bpp, cambio forma = cambio del
    puntatore, 2 byte); un cursore XOR richiede un'unita' dedicata.
-4. Un modello C di riferimento del blitter, usato dai tre emulatori e da un
-   testbench che lo confronta con l'HDL.
-5. Poi: documentazione registri, emulatori.
+4. Linee oblique (oggi solo rettangoli di altezza o larghezza 1) e BitBlt con
+   maschera a tre operandi, se serviranno a GEOS.
+5. Poi: emulatori (atari800, a2emu, VICE) con il modello C, riscrittura di
+   `VERA.SYS` e del driver GEOS sulle funzioni di discovery nuove.
 
 ## Comandi
 
     cd fpga-vera/blit-0.1
-    ./build.sh                         # sintesi + place&route, ~5 min
-    test/run.sh                        # tutti i test (top: ~4 min)
+    ./build.sh                         # sintesi + place&route (~45 s), rifiuta Fmax < MIN_FMAX (28,0)
+    test/run.sh                        # tutti i test (top: ~4 min); anche: ... | blit | layers
     python3 -I check_pins.py           # controllo hardware immutato
+    test/gatelevel.sh                  # dopo ./build.sh: il netlist sintetizzato (out/blit.json) con tb_top_smoke; lento
 
-Strumenti (Debian 13): `yosys` 0.52, `nextpnr-ice40`, `icepack`, `iverilog`,
-`python3`. Non serve Lattice Radiant.
+Strumenti: `yosys`, `nextpnr-ice40`, `icepack`, `iverilog`, `python3`, un
+compilatore C per il modello. Non serve Lattice Radiant.
+**Su questa macchina (Debian 11) `yosys` di sistema e' lo 0.9 (vecchio, flusso di
+sintesi diverso)**: usare la toolchain recente con
+`source ~/oss-cad-suite/environment` prima di `./build.sh` (Yosys 0.57, nextpnr
+0.9). Con un'altra toolchain LC e timing cambiano (vedi sopra), e `MIN_FMAX`
+puo' far rifiutare la build.
 
 ## Trappole note
 

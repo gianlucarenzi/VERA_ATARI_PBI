@@ -109,8 +109,11 @@ module layer_renderer(
     // Data as fetched from memory
     reg  [31:0] map_data_r;
 
-    // Select correct 16-bit map data from 32-bit bus data
-    wire [15:0] cur_map_data = map_idx[0] ? map_data_r[31:16] : map_data_r[15:0];
+    // The 16-bit map entry of the current tile, selected from the 32-bit map word.  It is a
+    // register (loaded when the map word arrives, and when the line moves on to the second
+    // entry of the same word): the tile address then starts from a flip-flop instead of from
+    // the map data selected by the tile counter (timing, no change in the clocks per tile).
+    reg  [15:0] cur_map_data;
 
     // Get tile index from map data (1bpp tile modes only have 8-bit tile index, other tile modes have 10-bit tile index)
     wire  [9:0] cur_tile_idx = (color_depth == 'd0) ? {2'b0, cur_map_data[7:0]} : cur_map_data[9:0];
@@ -239,6 +242,7 @@ module layer_renderer(
             render_data_r         <= 0;
             next_render_mapdata_r <= 0;
             map_data_r            <= 0;
+            cur_map_data          <= 0;
 
         end else begin
             render_start <= 0;
@@ -256,6 +260,7 @@ module layer_renderer(
                 WAIT_FETCH_MAP: begin
                     if (bus_ack) begin
                         map_data_r   <= bus_rddata;
+                        cur_map_data <= scrolled_htile_cnt[0] ? bus_rddata[31:16] : bus_rddata[15:0];
                         bus_strobe_r <= 0;
                         state_r      <= FETCH_TILE;
                     end
@@ -300,6 +305,9 @@ module layer_renderer(
                             if (word_cnt_r == words_per_line_minus1) begin
                                 word_cnt_r <= 0;
                                 htile_cnt_r <= htile_cnt_r + 8'd1;
+                                // next tile is the odd entry of the same map word
+                                // (when this one was odd the next map word is fetched)
+                                if (!scrolled_htile_cnt[0]) cur_map_data <= map_data_r[31:16];
 
                                 // Two map entries per word
                                 state_r <= scrolled_htile_cnt[0] ? FETCH_MAP : FETCH_TILE;

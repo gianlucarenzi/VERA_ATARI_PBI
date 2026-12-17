@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regression tests of blit-0.1 (Icarus Verilog).  Usage: test/run.sh [i2s|addr|top|sprites]
+# Regression tests of blit-0.1 (Icarus Verilog).  Usage: test/run.sh [i2s|addr|top|sprites|blit|layers]
 # With no argument runs everything.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -48,5 +48,27 @@ if [ "$WHAT" = all ] || [ "$WHAT" = sprites ]; then
     iverilog -g2005 -Ptb_sprites.GOLDEN=$GOLDEN -o "$OUT/sprites" "$HERE/tb_sprites.v" $FILES "$OUT/palette_ram.v" "$OUT/sprite_ram.v"
     vvp "$OUT/sprites" | tee "$OUT/sprites.log"
     grep -q '^PASS sprites' "$OUT/sprites.log"
+fi
+if [ "$WHAT" = all ] || [ "$WHAT" = blit ]; then
+    # blitter + vram_if + RAM against the C model (blit_model.c), three levels of RAM contention
+    # by random readers (1/2: a reader asks in half of the free cycles; 1/64: about the real video)
+    cc -O2 -Wall -o "$OUT/blit_model" "$HERE/blit_model.c"
+    iverilog -g2005 -o "$OUT/blit" "$HERE/tb_blitter.v" "$SRC/blitter.v" "$SRC/vram_if.v" "$SRC/main_ram.v"
+    for cfg in "1 2000 2" "2 2000 8" "3 2000 64"; do
+        set -- $cfg
+        "$OUT/blit_model" "$1" "$2" > "$OUT/cases.txt"
+        (cd "$OUT" && vvp blit +CASES=cases.txt +CONT="$3") | tee "$OUT/blit.log"
+        grep -q '^PASS blitter' "$OUT/blit.log"
+    done
+fi
+if [ "$WHAT" = all ] || [ "$WHAT" = layers ]; then
+    # layer_renderer against the reference copy of the original (test/layer_renderer_ref.v): same
+    # pixels in the line buffer, and never more clocks per line, in every depth / tile size / flip /
+    # scroll mode, with 1, 3 and 4 clocks of RAM latency
+    iverilog -g2005 -o "$OUT/layers" "$HERE/tb_layer_diff.v" "$SRC/graphics/layer_renderer.v" "$HERE/layer_renderer_ref.v"
+    for lat in 1 3 4; do
+        vvp "$OUT/layers" +SEED=$((lat + 10)) +LINES=1200 +LAT=$lat | tee "$OUT/layers.log"
+        grep -q '^PASS layer_renderer' "$OUT/layers.log"
+    done
 fi
 echo "ALL TESTS PASSED ($WHAT)"

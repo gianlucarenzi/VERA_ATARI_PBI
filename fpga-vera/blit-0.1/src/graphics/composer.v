@@ -187,17 +187,24 @@ module composer(
     end
 
     // Compose the display
+    reg [7:0] display_data_c;
     always @* begin
-        display_data = border_color;
+        display_data_c = border_color;
 
         if (display_active) begin
-            display_data = 8'h00;
-            if (sprites_enabled && sprite_opaque && sprite_z1) display_data = sprite_lb_rddata[7:0];
-            if (layer0_enabled  && layer0_opaque)              display_data = layer0_lb_rddata;
-            if (sprites_enabled && sprite_opaque && sprite_z2) display_data = sprite_lb_rddata[7:0];
-            if (layer1_enabled  && layer1_opaque)              display_data = layer1_lb_rddata;
-            if (sprites_enabled && sprite_opaque && sprite_z3) display_data = sprite_lb_rddata[7:0];
+            display_data_c = 8'h00;
+            if (sprites_enabled && sprite_opaque && sprite_z1) display_data_c = sprite_lb_rddata[7:0];
+            if (layer0_enabled  && layer0_opaque)              display_data_c = layer0_lb_rddata;
+            if (sprites_enabled && sprite_opaque && sprite_z2) display_data_c = sprite_lb_rddata[7:0];
+            if (layer1_enabled  && layer1_opaque)              display_data_c = layer1_lb_rddata;
+            if (sprites_enabled && sprite_opaque && sprite_z3) display_data_c = sprite_lb_rddata[7:0];
         end
     end
+
+    // Pipeline stage: line buffer RAM -> priority mix -> register -> palette RAM.
+    // Without it the whole chain (RAM output, line buffer multiplexers, mix, palette
+    // address) was the longest path of the design.  video_vga delays the syncs by one
+    // more clock, so the picture does not move relative to the sync signals.
+    always @(posedge clk) display_data <= display_data_c;
 
 endmodule

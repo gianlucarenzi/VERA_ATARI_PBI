@@ -5,8 +5,10 @@
 # Usage:   ./build.sh
 # Env:     NEXTPNR_ARGS   extra nextpnr arguments, e.g. "--seed 7"
 #                         or "--timing-allow-fail" (never flash such a build)
+#          MIN_FMAX       minimum Fmax in MHz that nextpnr must report (default 28.0:
+#                         the clock is 25.0 MHz, so a 12% margin is always required)
 # Out:     out/blit.bin (+ .json, .asc, logs).  No .bin is written when the
-#          hardware check fails or nextpnr does not meet 25 MHz.
+#          hardware check fails, nextpnr does not meet 25 MHz or the margin is below MIN_FMAX.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/out
@@ -21,9 +23,10 @@ FILES=$(cd "$HERE" && find src -name '*.v' | sort | sed "s|^|$HERE/|" | tr '\n' 
 # $readmemh("palette_ram.mem") is relative to the working directory
 cd "$HERE/src"
 
-# -dsp maps the multipliers to SB_MAC16; -noabc9 gives the fewest LCs (Yosys 0.52)
+# -dsp maps the multipliers to SB_MAC16.  The default flow (abc9) takes about 130 LCs more than
+# -noabc9 but the timing is 2-3 MHz better, and the timing is what is needed here.
 yosys -q -l "$N.yosys.log" -p "read_verilog -D__YOSYS__ $FILES $HERE/radiant_shims.v; \
-    synth_ice40 -top top -dsp -noabc9 -json $N.json"
+    synth_ice40 -top top -dsp -json $N.json"
 
 rm -f "$N.asc" "$N.bin"
 # shellcheck disable=SC2086
@@ -32,6 +35,16 @@ nextpnr-ice40 --up5k --package sg48 --freq 25 --json "$N.json" --pcf "$HERE/vera
         grep -E 'ICESTORM_(LC|RAM|SPRAM|DSP)|Max frequency|ERROR' "$N.nextpnr.log" | tail -8
         rm -f "$N.asc"   # nextpnr leaves a placed .asc behind when timing fails
         echo "nextpnr failed: no bitstream written"; exit 1; }
-icepack "$N.asc" "$N.bin"
+
+# Margin: nextpnr only checks the 25 MHz target; the bitstream must also have MIN_FMAX
+FMAX=$(grep 'Max frequency' "$N.nextpnr.log" | tail -1 | sed 's/.*: \([0-9.]*\) MHz.*/\1/')
+MIN_FMAX=${MIN_FMAX:-28.0}
 grep -E 'ICESTORM_(LC|RAM|SPRAM|DSP)|Max frequency' "$N.nextpnr.log" | tail -8
+if [ -z "$FMAX" ] || ! awk -v f="$FMAX" -v m="$MIN_FMAX" 'BEGIN { exit !(f >= m) }'; then
+    rm -f "$N.asc"
+    echo "Fmax ${FMAX:-?} MHz is below the required margin ($MIN_FMAX MHz for a 25.0 MHz clock): no bitstream written"
+    echo "(try NEXTPNR_ARGS=\"--seed N\", or shorten the critical path: see HANDOFF.md)"
+    exit 1
+fi
+icepack "$N.asc" "$N.bin"
 ls -l "$N.bin"
