@@ -62,10 +62,22 @@ module sprite_renderer(
     //////////////////////////////////////////////////////////////////////////
     wire       render_busy;
 
+    // The sprite attribute RAM is read through registers only (index and
+    // hi/lo selector), and the "sprite is on this line" decision is registered
+    // too, so that the data coming out of the RAM never reaches the RAM address
+    // in the same cycle (that loop limited the clock to ~20 MHz).  Each sprite
+    // takes three clocks:
+    //   phase 0: the address {index, selector} is in the registers, the RAM latches it
+    //   phase 1: the attribute is valid: sprite_on_line is registered in hit_r
+    //   phase 2: the state machine decides with hit_r and moves on
     reg  [7:0] sprite_idx_r, sprite_idx_next;
-    reg        sprite_attr_sel_next;
+    reg        sprite_attr_sel_r, sprite_attr_sel_next;
+    reg  [1:0] phase_r, phase_next;
+    reg        hit_r;
 
-    assign sprite_idx = {sprite_idx_next[6:0], sprite_attr_sel_next};
+    wire       step = (phase_r == 2'd2);
+
+    assign sprite_idx = {sprite_idx_r[6:0], sprite_attr_sel_r};
 
     // Decode fields from sprite attributes
 
@@ -130,19 +142,22 @@ module sprite_renderer(
     always @* begin
         sprite_idx_next      = sprite_idx_r;
         sf_state_next        = sf_state_r;
-        sprite_attr_sel_next = 1;
+        sprite_attr_sel_next = sprite_attr_sel_r;
+        phase_next           = (phase_r == 2'd2) ? 2'd0 : phase_r + 2'd1;
         save_hi              = 0;
         save_lo              = 0;
         start_render_next    = 0;
 
-        case (sf_state_next)
+        if (step) sprite_attr_sel_next = 1;
+
+        case (sf_state_r)
             // Find a sprite to be rendered
-            SF_FIND_SPRITE: begin
+            SF_FIND_SPRITE: if (step) begin
                 if (sprite_idx_r[7]) begin
                     sf_state_next = SF_DONE;
 
                 end else begin
-                    if (sprite_enabled && sprite_on_line) begin
+                    if (hit_r) begin
                         if (!render_busy) begin
                             sprite_attr_sel_next = 0;
                             save_hi              = 1;
@@ -156,7 +171,7 @@ module sprite_renderer(
             end
 
             // Start the render
-            SF_START_RENDER: begin
+            SF_START_RENDER: if (step) begin
                 save_lo           = 1;
                 sf_state_next     = SF_FIND_SPRITE;
                 start_render_next = 1;
@@ -169,9 +184,11 @@ module sprite_renderer(
         endcase
 
         if (line_render_start) begin
-            sf_state_next     = SF_FIND_SPRITE;
-            sprite_idx_next   = 0;
-            start_render_next = 0;
+            sf_state_next        = SF_FIND_SPRITE;
+            sprite_idx_next      = 0;
+            sprite_attr_sel_next = 1;
+            phase_next           = 0;
+            start_render_next    = 0;
         end else begin
             if (render_time_done) begin
                 sf_state_next = SF_DONE;
@@ -182,6 +199,9 @@ module sprite_renderer(
     always @(posedge clk or posedge rst) begin
         if (rst) begin
             sprite_idx_r            <= 0;
+            sprite_attr_sel_r       <= 1;
+            phase_r                 <= 0;
+            hit_r                   <= 0;
             sf_state_r              <= SF_FIND_SPRITE;
             start_render_r          <= 0;
 
@@ -197,8 +217,11 @@ module sprite_renderer(
             // sprite_height_r         <= 0;
 
         end else begin
-            sprite_idx_r   <= sprite_idx_next;
-            sf_state_r     <= sf_state_next;
+            sprite_idx_r      <= sprite_idx_next;
+            sprite_attr_sel_r <= sprite_attr_sel_next;
+            phase_r           <= phase_next;
+            hit_r             <= sprite_enabled && sprite_on_line;
+            sf_state_r        <= sf_state_next;
             start_render_r <= start_render_next;
 
             if (save_lo) begin

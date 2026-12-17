@@ -53,38 +53,39 @@ Fatto:
 - Registro di pipeline sul bus in `top.v` (+40 ns, invisibile alla CPU).
 - `check_pins.py`: pin e porte di `top` identici all'originale (lanciato da
   build e test).
-- Test (`test/run.sh [i2s|addr|top]`), stato dopo il taglio dell'FX:
-  - `i2s`: PASS (identico a `dacif.v`, 20.000 cicli; non toccato).
-  - `addr`: **FALLISCE**, 3 differenze su 600.000 cicli casuali contro
-    48.0.1, solo nei flag nibble/4 bit/trasparenza di `ib_*` (indirizzi e dati
-    uguali), su scritture a DATA1. Prima del taglio passava a 0. Da spiegare:
-    errore mio nel taglio o caso non coperto dall'esclusione dell'area PSG.
-    Il test e' stato adattato (ADDR1 sempre in modo normale).
-  - `top`: **non rilanciato** dopo il taglio. Passava sul progetto del commit
-    d95f296 (identita', registri, VRAM con auto-incremento, IRQ di vertical
-    blank, 525 righe per quadro, tre righe di bitmap 640x480 1 bpp sui pin VGA).
+- Ricerca sprite in `sprite_renderer.v` a tre fasi per sprite (indirizzo da
+  registro, confronto di riga registrato in `hit_r`, decisione): 3 clock per
+  sprite invece di 1. Serve al timing; l'immagine non cambia.
+- Test (`test/run.sh [i2s|addr|top|sprites]`), tutti PASS sul progetto attuale:
+  - `i2s`: identico a `dacif.v`, 20.000 cicli.
+  - `addr`: `addr_data.v` identico a 48.0.1 su 600.000 cicli casuali con ADDR1
+    in modo normale. Le 3 differenze viste a meta' lavoro erano un artefatto
+    del test (area PSG riconosciuta da `ib_addr` invece che dall'indirizzo
+    della scrittura, con un fetch-ahead nello stesso ciclo): corretto.
+  - `top`: identita', registri, VRAM con auto-incremento, IRQ di vertical
+    blank, 525 righe per quadro, tre righe di bitmap 640x480 1 bpp sui pin VGA.
+  - `sprites`: un quadro con sei sprite, hash pixel per pixel sui pin VGA,
+    uguale a quello del codice sprite originale (`d1f8433f`, 5697 pixel
+    accesi); con un guasto iniettato l'hash cambia. Offset di palette 0 perche'
+    il modello di simulazione definisce solo le palette 0-15.
 - Risorse (Yosys 0.52 + nextpnr): 3598 LC su 5280 (68%), 17 EBR su 30,
-  0 DSP, 4 SPRAM su 4 (erano 4049 LC prima del taglio).
+  0 DSP, 4 SPRAM su 4 (erano 4049 LC prima del taglio dell'FX).
 
-**Aperto: il timing non chiude** (20,5 MHz contro 25, peggio dei 23,49 di
-prima). `build.sh` per questo non scrive nessun `.bin`: nessun bitstream da
-programmare. Il percorso di ADDR1 e' sparito con line draw/affine/poligoni;
-ora il percorso critico (~48 ns) e' nello sprite renderer: uscita della RAM
-`sprite_attr_ram`, una LUT, poi la catena di riporto di `ydiff` in
-`sprite_renderer.v` (gia' in 48.0.1). nextpnr e' sensibile a seed e
-piazzamento; un solo seed provato. Radiant chiude 48.0.1: non l'ho confrontato.
+**Il timing chiude: 27,20 MHz contro 25** (nextpnr, un seed, opzioni di
+default). `build.sh` scrive `out/blit.bin` (104 KB, `out/` e' ignorato dal
+git, si rigenera in ~5 minuti). **Mai programmato su una scheda.** Storia dei
+percorsi critici: cache FX sul bus 23,64 MHz -> pipeline sul bus e cache tolta
+(ADDR1 con due somme) 23,49 -> line draw/affine/poligoni tolti, limite nello
+sprite renderer 20,5 -> ricerca sprite a tre fasi 27,20. Il risultato di
+nextpnr dipende da seed e piazzamento: riverificare a ogni modifica.
 
 Non fatto: prova su scheda (mai programmata), blitter, cursore, emulatori,
 documentazione dei registri.
 
 ## Prossimi passi (in ordine)
 
-0. Spiegare le 3 differenze del test `addr` e rilanciare `top` sul progetto
-   ridotto.
-1. Chiudere il timing a 25 MHz. Ora il limite e' nello sprite renderer:
-   registrare l'uscita di `sprite_attr_ram` e/o il calcolo di `ydiff`
-   (un ciclo in piu' per sprite: verificare contro la tolleranza di riga),
-   poi altri seed (`NEXTPNR_ARGS="--seed N" ./build.sh`, ~5 minuti l'uno).
+1. Provare `out/blit.bin` su una scheda reale (pin e 32 registri invariati:
+   `check_pins.py` lo garantisce sul sorgente, non sulla scheda).
 2. Blitter a 1 bpp come master a priorita' piu' bassa in `vram_if.v`
    (CPU e video hanno priorita'): fill con pattern, copia rettangolare con
    shift al bit, maschere sui bordi, ROP a due ingressi, direzione per le

@@ -12,7 +12,10 @@
 // The FX position / increment / tile registers ($09-$0C, DCSEL 3..5) are still
 // written randomly: in normal mode they must not influence anything compared.
 // Ignored in the comparison: nibble / 4-bit / transparency flags of ib_* when
-// the access goes to the old PSG area $1F9C0-$1F9FF (no longer special).
+// the access goes to the old PSG area $1F9C0-$1F9FF (no longer special).  The
+// area is taken from the address of the DATA0/DATA1 write itself, sampled at the
+// clock edge: ib_addr is not enough, because a fetch-ahead in the same cycle
+// replaces ib_addr but leaves the flags of the write.
 `timescale 1ns/1ps
 
 // stub used only by the reference: the multiplier is never enabled here
@@ -70,7 +73,9 @@ module tb_addr_data_diff;
         .ib_wrdata(n_ibd), .ib_write(n_ibw), .ib_do_access(n_iba_acc),
         .fx_transparency_enabled(n_fxt), .fx_16bit_hop(n_fxh), .fx_4bit_mode(n_fx4));
 
-    wire in_psg_area = (r_iba[16:6] == 11'b11111100111);
+    reg psg_write_q = 0;
+    always @(posedge clk) psg_write_q <= ref0.is_audio_address && do_write && (access_addr == 5'h03 || access_addr == 5'h04);
+    wire in_psg_area = (r_iba[16:6] == 11'b11111100111) || psg_write_q;
 
     wire [127:0] rv = {r_a0, r_a1, r_n0, r_n1, r_i0, r_i1, r_ni0, r_ni1, r_d0, r_d1, r_data0, r_data1,
                        r_iba, r_ibd, r_ibw, r_iba_acc, r_fxt, r_fxh, r_fx4};

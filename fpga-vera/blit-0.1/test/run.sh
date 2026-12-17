@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regression tests of blit-0.1 (Icarus Verilog).  Usage: test/run.sh [i2s|addr|top]
+# Regression tests of blit-0.1 (Icarus Verilog).  Usage: test/run.sh [i2s|addr|top|sprites]
 # With no argument runs everything.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -37,5 +37,16 @@ if [ "$WHAT" = all ] || [ "$WHAT" = top ]; then
     iverilog -g2005 -o "$OUT/top" "$HERE/tb_top_smoke.v" $FILES "$OUT/palette_ram.v" "$OUT/sprite_ram.v"
     vvp "$OUT/top" | tee "$OUT/top.log"
     grep -q '^PASS top smoke' "$OUT/top.log"
+fi
+if [ "$WHAT" = all ] || [ "$WHAT" = sprites ]; then
+    # one frame with six sprites, hashed on the VGA pins (sprite search retiming must not change it)
+    for m in palette_ram sprite_ram; do
+        sed 's/^module '$m'(/module '$m'(\n    input  wire        rst_i,/' "$ORIG/sim/$m.v" > "$OUT/$m.v"
+    done
+    FILES=$(find "${SPRITES_SRC:-$SRC}" -name '*.v' | sort)   # SPRITES_SRC: another src/ to compare against
+    GOLDEN=${SPRITES_GOLDEN:-3522708287}      # hash of the frame drawn by the sprite code of 48.0.1 (decimal); 0 = print only
+    iverilog -g2005 -Ptb_sprites.GOLDEN=$GOLDEN -o "$OUT/sprites" "$HERE/tb_sprites.v" $FILES "$OUT/palette_ram.v" "$OUT/sprite_ram.v"
+    vvp "$OUT/sprites" | tee "$OUT/sprites.log"
+    grep -q '^PASS sprites' "$OUT/sprites.log"
 fi
 echo "ALL TESTS PASSED ($WHAT)"

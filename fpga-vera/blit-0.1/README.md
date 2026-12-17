@@ -40,6 +40,7 @@ indirizzo di ADDR0/ADDR1. Registri: stessi 32 indirizzi.
 | FX_CTRL bit 1..0 (modo ADDR1: line draw, poligoni, affine) | Ignorati, leggono 0: ADDR1 e' sempre in modo normale. |
 | `$09`-`$0C` con DCSEL 3, 4, 5 (posizioni, incrementi, tile base, mappa, clip) | Nessun effetto; leggono come ogni DCSEL >= 2 non usato (identita' `V`, 0, 1, 0). Era DCSEL 5 a restituire le lunghezze di riempimento: ora non piu'. |
 | `$0A` con DCSEL 2 (tile base, clip) e `$0B` con DCSEL 2 (map size) | Nessun effetto. |
+| Ricerca degli sprite (`sprite_renderer.v`) | 3 clock per sprite invece di 1: indirizzo da registro, poi confronto di riga registrato (`hit_r`), poi decisione. Serve a far chiudere il timing; l'immagine e' identica (test `sprites`), cambia solo il momento in cui uno sprite viene trovato nella riga. Su 128 sprite vuoti la ricerca costa 384 clock invece di 128, dentro il budget di 798 clock a riga. |
 | VRAM `$1F9C0-$1F9FF` (era il PSG) | VRAM normale: nibble, 4 bit e trasparenza valgono anche li'. |
 | Scritture a 32 bit (clear / scroll con la cache) | Non esistono piu': ogni scrittura e' un byte (o un nibble). |
 | Latenza dei registri | +40 ns (registro di pipeline sul bus), contro almeno 2,2 us tra due accessi della CPU a 1,79 MHz. |
@@ -57,16 +58,21 @@ Se il timing a 25 MHz non e' rispettato non viene scritto nessun `.bin`.
 Test (`test/`):
 
 - `i2s`: `i2s_idle.v` identico a `dacif.v` originale su 20.000 cicli.
-- `addr`: `addr_data.v` contro quello di 48.0.1 su 600.000 cicli di accessi
-  casuali, con ADDR1 in modo normale (4 bit, hop a 16 bit, trasparenza).
-  **Oggi FALLISCE: 3 differenze su 600.000 cicli, solo nei flag
-  nibble/4 bit/trasparenza di `ib_*` (indirizzi e dati identici), su scritture
-  a DATA1.** Prima della riduzione dell'FX passava senza differenze. Causa da
-  trovare: o un mio errore nel taglio di `addr_data.v`, o un caso che la
-  regola di esclusione dell'area PSG non copre.
+- `addr`: `addr_data.v` identico a quello di 48.0.1 su 600.000 cicli di
+  accessi casuali, con ADDR1 in modo normale (4 bit, hop a 16 bit,
+  trasparenza). Esclusi: le funzioni tolte e i flag nibble/4 bit/trasparenza
+  per le scritture nell'area `$1F9C0-$1F9FF` (ex PSG, ora VRAM normale); l'area
+  si legge dall'indirizzo della scrittura, non da `ib_addr`, perche' un
+  fetch-ahead nello stesso ciclo sostituisce `ib_addr` e lascia i flag.
 - `top`: `top` intero dai soli pin del bus: identita', registri, VRAM con
   auto-incremento su DATA0 e DATA1, IRQ di vertical blank, 525 righe per
   quadro e tre righe di un bitmap 640x480 a 1 bpp sui pin VGA.
+- `sprites`: un quadro con sei sprite (4 bpp, da 8x8 a 64x64, flip, righe
+  condivise, uno con indice 100) hashato pixel per pixel sui pin VGA. Il valore
+  di riferimento e' l'hash del quadro disegnato dal codice sprite di 48.0.1
+  (`SPRITES_GOLDEN`); con un guasto iniettato nella ricerca l'hash cambia.
+  Offset di palette 0: il modello di simulazione della palette definisce solo le
+  voci 0-15.
 
 ## Stato (2026-12-17)
 
@@ -79,27 +85,25 @@ Sintesi e place and route con Yosys 0.52 / nextpnr:
 | DSP | 0 / 8 |
 | SPRAM | 4 / 4 (la VRAM da 128 KB) |
 
-**Il timing non chiude: 20,5 MHz contro 25.** Nessun bitstream scritto.
-La storia dei percorsi critici (nextpnr, un solo seed):
+**Il timing chiude: 27,20 MHz contro 25** (nextpnr, un solo seed, senza
+opzioni). `build.sh` scrive `out/blit.bin` (104 KB, non nel repo: `out/` e'
+ignorato). **Mai programmato su una scheda.**
+La storia dei percorsi critici (nextpnr):
 cache FX sul bus (23,64 MHz) -> pipeline sul bus e cache tolta, ADDR1 con le
-due somme (23,49 MHz) -> line draw/affine/poligoni tolti: il percorso di
-ADDR1 e' sparito, ma ora il limite (~48 ns) e' nello sprite renderer: la
-lettura della RAM degli attributi sprite (`sprite_attr_ram`), una LUT e la
-catena di riporto del confronto `ydiff` in `sprite_renderer.v` (gia' presente
-in 48.0.1). Il risultato di nextpnr e' sensibile al seed e al piazzamento: il
-numero e' peggiorato anche se la logica e' diminuita. Non ho confrontato con
-Radiant, che per 48.0.1 chiude.
+due somme (23,49 MHz) -> line draw/affine/poligoni tolti, ma il limite
+passa nello sprite renderer (20,5 MHz): uscita della RAM attributi sprite ->
+confronto di riga `ydiff` -> macchina a stati -> indirizzo della stessa RAM,
+tutto in un clock -> ricerca sprite a tre fasi con indirizzo e `hit_r`
+registrati (27,20 MHz). Il risultato di nextpnr dipende da seed e piazzamento,
+quindi il margine (8%) va riverificato a ogni modifica.
 
 Non ancora fatto: prova su scheda, blitter, cursore, emulatori,
 documentazione dei registri.
 
 ## Da fare
 
-1. Far chiudere il timing a 25 MHz. Ora il percorso e' nello sprite
-   renderer: registrare l'uscita della RAM degli attributi e/o il calcolo di
-   `ydiff` (un ciclo in piu' per sprite, da verificare contro la tolleranza
-   della riga), poi altri seed (`NEXTPNR_ARGS="--seed N"`).
-   Prima: spiegare le 3 differenze del test `addr`.
+1. Provare `out/blit.bin` su una scheda reale (il timing chiude in nextpnr a
+   27,20 MHz, ma non e' mai stato programmato): stessi pin, stessi 32 registri.
 2. Blitter 1 bpp (fill, copia con shift, maschere sui bordi, ROP, direzione
    per le sovrapposizioni, clipping) come master a priorita' piu' bassa di
    `vram_if.v`, con un modello C di riferimento.
