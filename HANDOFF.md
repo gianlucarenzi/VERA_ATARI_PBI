@@ -47,35 +47,44 @@ modificata. Dettagli e tabella registri: `fpga-vera/blit-0.1/README.md`.
 Fatto:
 - Tolti audio (restano i pin con LRCK/BCK identici all'originale e dati a 0,
   `i2s_idle.v`), NTSC composite e cache FX (con moltiplicatore e poligoni a
-  2 bit). Line draw, poligoni, affine, trasparenza e 4 bit dell'FX restano.
+  2 bit), e (su richiesta, 2026-12-17) line draw, riempimento poligoni e
+  affine dell'FX con i loro registri. Restano trasparenza, 4 bit, hop a
+  16 bit e gli incrementi di ADDR0/ADDR1.
 - Registro di pipeline sul bus in `top.v` (+40 ns, invisibile alla CPU).
 - `check_pins.py`: pin e porte di `top` identici all'originale (lanciato da
   build e test).
-- Test (`test/run.sh [i2s|addr|top]`): I2S idle identico a `dacif.v`
-  (20.000 cicli); `addr_data` identico a 48.0.1 su 600.000 cicli casuali
-  (escluse le funzioni tolte; verificato che il test rileva un guasto
-  iniettato); `top` intero dai soli pin del bus: identita', registri, VRAM
-  con auto-incremento, IRQ di vertical blank, 525 righe per quadro e tre
-  righe di un bitmap 640x480 a 1 bpp sui pin VGA. Tutti e tre PASS.
-- Risorse (Yosys 0.52 + nextpnr): 4049 LC su 5280 (76%), 17 EBR su 30,
-  0 DSP, 4 SPRAM su 4.
+- Test (`test/run.sh [i2s|addr|top]`), stato dopo il taglio dell'FX:
+  - `i2s`: PASS (identico a `dacif.v`, 20.000 cicli; non toccato).
+  - `addr`: **FALLISCE**, 3 differenze su 600.000 cicli casuali contro
+    48.0.1, solo nei flag nibble/4 bit/trasparenza di `ib_*` (indirizzi e dati
+    uguali), su scritture a DATA1. Prima del taglio passava a 0. Da spiegare:
+    errore mio nel taglio o caso non coperto dall'esclusione dell'area PSG.
+    Il test e' stato adattato (ADDR1 sempre in modo normale).
+  - `top`: **non rilanciato** dopo il taglio. Passava sul progetto del commit
+    d95f296 (identita', registri, VRAM con auto-incremento, IRQ di vertical
+    blank, 525 righe per quadro, tre righe di bitmap 640x480 1 bpp sui pin VGA).
+- Risorse (Yosys 0.52 + nextpnr): 3598 LC su 5280 (68%), 17 EBR su 30,
+  0 DSP, 4 SPRAM su 4 (erano 4049 LC prima del taglio).
 
-**Aperto: il timing non chiude** (23,49 MHz contro 25). `build.sh` per questo
-non scrive nessun `.bin`: nessun bitstream da programmare. Il percorso
-critico (~39 ns) e' il calcolo di ADDR1 in `addr_data.v`: selezione di
-`incr_decr_1`, somma a 17 bit, seconda somma con l'incremento di ADDR0 (passo
-"incrementa 1 e 0" del line draw). Gia' presente in 48.0.1; Radiant lo chiude,
-non l'ho confrontato.
+**Aperto: il timing non chiude** (20,5 MHz contro 25, peggio dei 23,49 di
+prima). `build.sh` per questo non scrive nessun `.bin`: nessun bitstream da
+programmare. Il percorso di ADDR1 e' sparito con line draw/affine/poligoni;
+ora il percorso critico (~48 ns) e' nello sprite renderer: uscita della RAM
+`sprite_attr_ram`, una LUT, poi la catena di riporto di `ydiff` in
+`sprite_renderer.v` (gia' in 48.0.1). nextpnr e' sensibile a seed e
+piazzamento; un solo seed provato. Radiant chiude 48.0.1: non l'ho confrontato.
 
 Non fatto: prova su scheda (mai programmata), blitter, cursore, emulatori,
 documentazione dei registri.
 
 ## Prossimi passi (in ordine)
 
-1. Chiudere il timing a 25 MHz. Opzioni: altri seed
-   (`NEXTPNR_ARGS="--seed N" ./build.sh`, ~5 minuti l'uno); registrare
-   `incr_decr_1`; oppure togliere line draw / affine / poligoni (il blitter li
-   sostituisce; libera anche molte LC). **Da decidere con l'utente.**
+0. Spiegare le 3 differenze del test `addr` e rilanciare `top` sul progetto
+   ridotto.
+1. Chiudere il timing a 25 MHz. Ora il limite e' nello sprite renderer:
+   registrare l'uscita di `sprite_attr_ram` e/o il calcolo di `ydiff`
+   (un ciclo in piu' per sprite: verificare contro la tolleranza di riga),
+   poi altri seed (`NEXTPNR_ARGS="--seed N" ./build.sh`, ~5 minuti l'uno).
 2. Blitter a 1 bpp come master a priorita' piu' bassa in `vram_if.v`
    (CPU e video hanno priorita'): fill con pattern, copia rettangolare con
    shift al bit, maschere sui bordi, ROP a due ingressi, direzione per le

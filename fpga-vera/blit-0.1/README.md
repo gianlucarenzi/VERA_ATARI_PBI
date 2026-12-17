@@ -18,12 +18,13 @@ a 25 MHz. Il bitstream deve rispettarli:
 
 ## Differenze rispetto a 48.0.1
 
-Tolti: audio (PSG, PCM, FIFO), uscita NTSC (composite) e cache FX (con il
-moltiplicatore/accumulatore e il riempimento poligoni a 2 bit, che ne
-dipendevano). Invariati: bus verso la CPU (con un registro di pipeline in
-piu'), layer 0/1, sprite, palette, SPI/SD, WARMBOOT e dell'FX: line draw,
-riempimento poligoni, affine, scritture trasparenti, modalita' a 4 bit,
-incrementi di indirizzo. Registri: stessi 32 indirizzi.
+Tolti: audio (PSG, PCM, FIFO), uscita NTSC (composite), cache FX (con il
+moltiplicatore/accumulatore) e le modalita' FX di ADDR1: line draw,
+riempimento poligoni (anche a 2 bit) e affine, con i loro registri di
+posizione/incremento/tile. Invariati: bus verso la CPU (con un registro di
+pipeline in piu'), layer 0/1, sprite, palette, SPI/SD, WARMBOOT e dell'FX:
+scritture trasparenti, modalita' a 4 bit, hop a 16 bit, incrementi di
+indirizzo di ADDR0/ADDR1. Registri: stessi 32 indirizzi.
 
 | Cosa | Com'e' ora |
 | --- | --- |
@@ -36,6 +37,9 @@ incrementi di indirizzo. Registri: stessi 32 indirizzi.
 | FX_CTRL (DCSEL 2, `$09`) bit 6, 5, 4 (cache write / fill / cycling) | Ignorati, leggono 0. |
 | `$0C` con DCSEL 2 (moltiplicatore, accumulo, incremento cache) e `$0A` con DCSEL 2 bit 0 (poligoni a 2 bit) | Nessun effetto. |
 | DCSEL 6 (accesso alla cache) | Nessun effetto. |
+| FX_CTRL bit 1..0 (modo ADDR1: line draw, poligoni, affine) | Ignorati, leggono 0: ADDR1 e' sempre in modo normale. |
+| `$09`-`$0C` con DCSEL 3, 4, 5 (posizioni, incrementi, tile base, mappa, clip) | Nessun effetto; leggono come ogni DCSEL >= 2 non usato (identita' `V`, 0, 1, 0). Era DCSEL 5 a restituire le lunghezze di riempimento: ora non piu'. |
+| `$0A` con DCSEL 2 (tile base, clip) e `$0B` con DCSEL 2 (map size) | Nessun effetto. |
 | VRAM `$1F9C0-$1F9FF` (era il PSG) | VRAM normale: nibble, 4 bit e trasparenza valgono anche li'. |
 | Scritture a 32 bit (clear / scroll con la cache) | Non esistono piu': ogni scrittura e' un byte (o un nibble). |
 | Latenza dei registri | +40 ns (registro di pipeline sul bus), contro almeno 2,2 us tra due accessi della CPU a 1,79 MHz. |
@@ -53,9 +57,13 @@ Se il timing a 25 MHz non e' rispettato non viene scritto nessun `.bin`.
 Test (`test/`):
 
 - `i2s`: `i2s_idle.v` identico a `dacif.v` originale su 20.000 cicli.
-- `addr`: `addr_data.v` identico a quello di 48.0.1 su 600.000 cicli di accessi
-  casuali (line draw, poligoni, affine, 4 bit, trasparenza), escluse le
-  funzioni tolte.
+- `addr`: `addr_data.v` contro quello di 48.0.1 su 600.000 cicli di accessi
+  casuali, con ADDR1 in modo normale (4 bit, hop a 16 bit, trasparenza).
+  **Oggi FALLISCE: 3 differenze su 600.000 cicli, solo nei flag
+  nibble/4 bit/trasparenza di `ib_*` (indirizzi e dati identici), su scritture
+  a DATA1.** Prima della riduzione dell'FX passava senza differenze. Causa da
+  trovare: o un mio errore nel taglio di `addr_data.v`, o un caso che la
+  regola di esclusione dell'area PSG non copre.
 - `top`: `top` intero dai soli pin del bus: identita', registri, VRAM con
   auto-incremento su DATA0 e DATA1, IRQ di vertical blank, 525 righe per
   quadro e tre righe di un bitmap 640x480 a 1 bpp sui pin VGA.
@@ -66,28 +74,32 @@ Sintesi e place and route con Yosys 0.52 / nextpnr:
 
 | Risorsa | Uso |
 | --- | --- |
-| LC | 4049 / 5280 (76%) |
+| LC | 3598 / 5280 (68%) |
 | EBR | 17 / 30 |
 | DSP | 0 / 8 |
 | SPRAM | 4 / 4 (la VRAM da 128 KB) |
 
-**Il timing non chiude: 23,49 MHz contro 25.** Nessun bitstream scritto.
-Il registro di pipeline sul bus ha eliminato il percorso critico di prima
-(scrittura del bus verso la cache FX), ma ora il limite e' un altro, sempre
-in `addr_data.v` e gia' presente in 48.0.1: il calcolo di ADDR1. La
-selezione dell'incremento (`incr_decr_1`), una somma a 17 bit e una seconda
-somma con l'incremento di ADDR0 (il passo di line draw "incrementa 1 e 0")
-fanno circa 39 ns. Non ho confrontato con Radiant, che per 48.0.1 chiude.
+**Il timing non chiude: 20,5 MHz contro 25.** Nessun bitstream scritto.
+La storia dei percorsi critici (nextpnr, un solo seed):
+cache FX sul bus (23,64 MHz) -> pipeline sul bus e cache tolta, ADDR1 con le
+due somme (23,49 MHz) -> line draw/affine/poligoni tolti: il percorso di
+ADDR1 e' sparito, ma ora il limite (~48 ns) e' nello sprite renderer: la
+lettura della RAM degli attributi sprite (`sprite_attr_ram`), una LUT e la
+catena di riporto del confronto `ydiff` in `sprite_renderer.v` (gia' presente
+in 48.0.1). Il risultato di nextpnr e' sensibile al seed e al piazzamento: il
+numero e' peggiorato anche se la logica e' diminuita. Non ho confrontato con
+Radiant, che per 48.0.1 chiude.
 
 Non ancora fatto: prova su scheda, blitter, cursore, emulatori,
 documentazione dei registri.
 
 ## Da fare
 
-1. Far chiudere il timing a 25 MHz. Strade: altri seed di nextpnr
-   (`NEXTPNR_ARGS="--seed N"`); precalcolare e registrare `incr_decr_1`;
-   oppure togliere line draw / affine / poligoni, che il blitter sostituira'
-   e che contengono questo percorso (da decidere con l'utente).
+1. Far chiudere il timing a 25 MHz. Ora il percorso e' nello sprite
+   renderer: registrare l'uscita della RAM degli attributi e/o il calcolo di
+   `ydiff` (un ciclo in piu' per sprite, da verificare contro la tolleranza
+   della riga), poi altri seed (`NEXTPNR_ARGS="--seed N"`).
+   Prima: spiegare le 3 differenze del test `addr`.
 2. Blitter 1 bpp (fill, copia con shift, maschere sui bordi, ROP, direzione
    per le sovrapposizioni, clipping) come master a priorita' piu' bassa di
    `vram_if.v`, con un modello C di riferimento.

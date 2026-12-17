@@ -70,13 +70,10 @@ module top(
     wire        ib_write_r;
     wire        ib_do_access_r;
 
-    wire  [7:0] fx_fill_length_low;
-    wire  [7:0] fx_fill_length_high;
 
     wire        fx_transparency_enabled;
     wire        fx_16bit_hop;
     wire        fx_4bit_mode;
-    wire  [1:0] fx_addr1_mode;
 
     reg        vram_addr_select_r,            vram_addr_select_next;
     reg  [5:0] dc_select_r,                   dc_select_next;
@@ -162,7 +159,7 @@ module top(
             case(dc_select_r)
                 6'h0: rddata = {1'b0, sprites_enabled_r, l1_enabled_r, l0_enabled_r, 2'b0, video_output_mode_r};
                 6'h1: rddata = dc_active_hstart_r[9:2];
-                6'h2: rddata = {fx_transparency_enabled, 3'b0, fx_16bit_hop, fx_4bit_mode, fx_addr1_mode};
+                6'h2: rddata = {fx_transparency_enabled, 3'b0, fx_16bit_hop, fx_4bit_mode, 2'b0};
                 default: rddata = "V";
             endcase
         end
@@ -177,7 +174,6 @@ module top(
             case(dc_select_r)
                 6'h0: rddata = dc_vscale_r;
                 6'h1: rddata = dc_active_vstart_r[8:1];
-                6'h5: rddata = fx_fill_length_low;
                 default: rddata = `VERSION_MINOR;
             endcase
         end
@@ -185,7 +181,6 @@ module top(
             case(dc_select_r)
                 6'h0: rddata = dc_border_color_r;
                 6'h1: rddata = dc_active_vstop_r[8:1];
-                6'h5: rddata = fx_fill_length_high;
                 default: rddata = `VERSION_BUILD;
             endcase
         end
@@ -596,11 +591,7 @@ module top(
 
         .fx_transparency_enabled(fx_transparency_enabled),
         .fx_16bit_hop(fx_16bit_hop),
-        .fx_4bit_mode(fx_4bit_mode),
-        .fx_addr1_mode(fx_addr1_mode),
-
-        .fx_fill_length_low(fx_fill_length_low),
-        .fx_fill_length_high(fx_fill_length_high)
+        .fx_4bit_mode(fx_4bit_mode)
     );
 
     //////////////////////////////////////////////////////////////////////////

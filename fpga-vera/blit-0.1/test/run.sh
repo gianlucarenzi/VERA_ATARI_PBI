@@ -20,7 +20,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = i2s ]; then
 fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = addr ]; then
-    # addr_data against the original, on everything but the removed cache FX
+    # addr_data against the original, on everything but the removed FX functions
     sed 's/^module addr_data(/module addr_data_ref(/' "$ORIG/addr_data.v" > "$OUT/addr_data_ref.v"
     iverilog -g2005 -o "$OUT/addr" "$HERE/tb_addr_data_diff.v" "$OUT/addr_data_ref.v" "$SRC/addr_data.v"
     vvp "$OUT/addr" | tee "$OUT/addr.log"
