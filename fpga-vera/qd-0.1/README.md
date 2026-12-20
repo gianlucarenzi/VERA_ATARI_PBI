@@ -1,22 +1,124 @@
-# qd-0.1
+# qd-0.1 - VERAQD
 
-Bitstream VERA come **motore QuickDraw**: la CPU scrive comandi (un flusso di byte, come le chiamate QuickDraw
-del Macintosh) in un solo registro e un piccolo processore dentro la FPGA, il **QDE**, disegna con il blitter,
-tiene la porta grafica (clip, penna, pattern, font), misura testo e rettangoli e risponde. Parte da blit-0.1
-(`../blit-0.1`, che resta intatta) e ne tiene il blitter, il bus verso la CPU, la SPI e il pinout; toglie layer,
-sprite, palette e compositore, che per un desktop a 1 bpp non servono, e mette al loro posto un video
-640x480 a 1 bit, un cursore 16x16 con maschera e il QDE. Licenza MIT di vera-module (vedi `LICENSE`).
+> **La VERAQD e' una GPU a istruzioni, fatta per il lavoro grafico a finestre a 1 bit.**
+> Non e' una scheda video con layer, sprite e palette: ha **un solo mestiere**, far disegnare a un **6502** (Atari con la
+> scheda PBI, C64, Apple II) un ambiente grafico a finestre in bianco e nero, 640x480 a 1 bit, come **OpenGEOS, GEOS o il
+> QuickDraw del System 7**. La CPU non disegna pixel: **spedisce primitive**, un comando alla volta (un rettangolo sono 9 byte), e la
+> GPU le esegue mentre il 6502 prosegue il programma.
+
+La VERAQD e':
+
+* **una GPU con un insieme di istruzioni suo**: un processore a 16 bit dentro la FPGA, il **QDE** (4096 parole di programma,
+  2 clock per istruzione, circa 0,1 us a 25 MHz), con un assemblatore (`tools/qdasm.py`) e un firmware di 3628 parole che *e'*
+  QuickDraw. Le funzioni sono programma, non logica cablata: se ne aggiungono senza cambiare la scheda;
+* **un motore QuickDraw**: la CPU scrive i comandi, un flusso di byte come le chiamate del Macintosh, in **un solo registro** (`$0D`) e la
+  GPU tiene la porta grafica (bitmap, clip a 8 rettangoli, penna, pattern, modi, font), misura testo e rettangoli e risponde;
+* **le primitive di un desktop**: rettangoli (riempi, cancella, inverti, cornice, pattern), rettangoli arrotondati, ovali, archi,
+  poligoni, linee, testo (grassetto, corsivo, sottolineato), `CopyBits` e `CopyMask`, `ScrollRect` e `MoveRect`, porte grafiche
+  salvabili, utility sui rettangoli, **cursore hardware 16x16 con maschera**, e le **immagini** (come le Picture di QuickDraw: una finestra si
+  registra una volta nella VRAM e si ridisegna con *un* comando, `EXEC_LIST`);
+* **un blitter a 1 bit** (16 ROP, linee, pattern 8x8) con 128 KB di VRAM e un video 640x480 a 1 bpp a due colori;
+* **tolto tutto il resto, di proposito** (layer, sprite, palette, compositore, audio): un desktop a 1 bit non li usa, e le celle
+  liberate sono servite al motore. **Il pinout, il bus e i 32 registri sono quelli della VERA**: la scheda non cambia.
+
+Perche' serve a un 6502: a 1 MHz il tempo del disegno e' quasi tutto della CPU che prepara i pixel. Qui il 6502 scrive il comando
+e basta: una `PAINT_RECT` costa alla GPU 17 us (166 istruzioni) piu' il blitter, e scrivere i suoi 9 byte costa alla CPU piu' che eseguirla.
+Misurato in emulazione con OpenGEOS sull'Atari (`atari800 -veraqd`, PAL): la scena di prova passa da **152 quadri sulla VERA con la FX cache e 97 sul VEBRA
+(blitter) a 22 sulla VERAQD**, e lo spostamento di un rettangolo 320x200 da 114 (VERA) e 6 (VEBRA) a **1 quadro**; il kernel diventa
+12,8 KB piu' piccolo perche' tutto il codice di disegno della CPU sparisce. Quello che resta e' quasi solo il 6502 che scrive i comandi.
 
 **Riferimento per il programmatore** (registri, protocollo, tutti i comandi, formati, tempi; in inglese):
 [`Documentation/VERA-QD-0.1-Programmers-Reference.md`](../../Documentation/VERA-QD-0.1-Programmers-Reference.md).
 Questo file descrive il progetto: scelte, architettura, area, timing, test, cosa manca.
 
 > **Stato (2026-12-20).** Sorgenti RTL, firmware (livello 1 e 2: anche poligoni, archi, CopyMask, GetFontInfo), assemblatore,
-> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini (2026-12-20): 4427 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
-> 4 SPRAM, 26,7-26,9 MHz** per un clock di 25 MHz: **sotto il margine richiesto (28), `build.sh` non scrive il bitstream** (3 semi provati: 0, 1, 2;
-> prima delle immagini 4114 LC e 32,6 MHz: vedi "Area e timing"). **Niente e' ancora girato su una scheda**,
-> ne' e' stata simulata la netlist dopo la sintesi. Del "livello 2" mancano regioni,
+> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini: 4427 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
+> 4 SPRAM; nextpnr chiude il clock di 25,000 MHz (25,5-27,3 MHz secondo il seme: 26,70 26,88 26,74 25,91 27,27 27,06 25,54 per i semi 0-6) e si scrive `out/qd.bin`** (`build.sh`, seme 4: 27,27 MHz) (prima delle immagini 4114 LC e
+> 32,6 MHz: vedi "Area e timing"). Il margine e' del 5-9 %, non del 12 % (28 MHz) che si chiedeva all'inizio: per decisione dell'utente basta chiudere i 25 MHz.
+> La netlist dopo la sintesi e' simulata con `test/gatelevel.sh` (vedi "Test"). **Niente e' ancora girato su una scheda.**
+> Emulata in atari800, VICE e a2emu (`-veraqd`). Del "livello 2" mancano regioni,
 > ridimensionamento e stili di testo: vedi "Cosa copre" e "Cosa manca".
+
+## Esempi
+
+### Un comando, dalla 6502
+
+Un comando e' un codice operativo e i suoi parametri, scritti uno dopo l'altro nel registro `QD_FIFO` (`$0D` della scheda: `$D10D` sull'Atari
+PBI, `$DF0D` sul C64 con la scheda a `$DF00`, `$C40D` sull'Apple II con la scheda nello slot 4). `QD_FREE` (`$0F`) dice quanti byte restano liberi nella coda
+(255 al massimo): un programma controlla quello e scrive. Un rettangolo nero, dall'angolo (20, 10) al (100, 50):
+
+```
+        ldx #0
+next:   ldy $D10F          ; QD_FREE: byte liberi nella coda
+        beq next
+        lda cmd,x
+        sta $D10D          ; QD_FIFO: un byte del flusso
+        inx
+        cpx #9
+        bne next
+        rts                ; la 6502 e' gia' libera: il disegno lo fa la GPU
+cmd:    .byte $11          ; PAINT_RECT
+        .word 10, 20, 50, 100    ; top, left, bottom, right (16 bit, byte basso per primo)
+```
+
+I nove byte sono `11 0A 00 14 00 32 00 64 00`. Altri comandi ricevono una risposta: `GET_PIXEL` (`$1F`, `h16`, `v16`) mette un byte nella stessa
+porta, che si legge da `$0D` quando `QD_STATUS` (`$0E`) ha il bit RESULT.
+
+### Una finestra
+
+Questi sono i comandi che un programma manda dopo l'accensione per disegnare la finestra qui sotto (in stile System 6: ombra, cornice, barra del titolo a righe, caselle
+di chiusura e zoom, barra di scorrimento con frecce, e dentro uno spicchio, un rettangolo arrotondato, una stella, un riempimento a mattoni, un ovale, una selezione invertita
+e una linea): **27 comandi, 274 byte**. Dopo l'accensione la GPU ha gia' dipinto il desktop grigio e ha una porta grafica sullo schermo; la scena parte da li'.
+Il listato e' generato da `tools/qd_demo.py`, che scrive anche i byte; `test/qd_demo.sh` li esegue **sul firmware del bitstream** (il simulatore del
+processore, uguale all'RTL istruzione per istruzione) e salva lo schermo che ne esce.
+
+![La finestra disegnata dai 27 comandi, sul firmware del bitstream](doc/veraqd-demo.png)
+
+```
+PAINT_RECT  shadow                     11 38 00 48 00 14 01 9C 01
+ERASE_RECT  body                       12 30 00 40 00 0C 01 94 01
+FRAME_RECT  frame                      10 30 00 40 00 0C 01 94 01
+FILL_RECT   title bar stripes          14 31 00 41 00 43 00 93 01 FF 00 FF 00 FF 00 FF 00
+ERASE_RECT  close box                  12 34 00 48 00 40 00 54 00
+FRAME_RECT  close box                  10 34 00 48 00 40 00 54 00
+ERASE_RECT  zoom box                   12 34 00 80 01 40 00 8C 01
+FRAME_RECT  zoom box                   10 34 00 80 01 40 00 8C 01
+FRAME_RECT  zoom box, inner            10 37 00 83 01 3D 00 89 01
+MOVE_TO     under the title bar        0A 41 00 43 00
+LINE_TO                                1D 93 01 43 00
+FRAME_RECT  scroll bar                 10 44 00 83 01 0C 01 94 01
+FILL_RECT   track                      14 54 00 84 01 FC 00 93 01 AA 55 AA 55 AA 55 AA 55
+PAINT_POLY  arrow up                   29 03 8B 01 48 00 86 01 50 00 90 01 50 00
+PAINT_POLY  arrow down                 29 03 8B 01 06 01 86 01 FE 00 90 01 FE 00
+FRAME_OVAL                             19 54 00 54 00 A4 00 A4 00
+PAINT_ARC   a quarter (0 up, clockwise) 51 54 00 54 00 A4 00 A4 00 00 00 5A 00
+PEN_SIZE    2 x 2                      05 02 00 02 00
+FRAME_ROUNDRECT                        15 54 00 B8 00 A4 00 30 01 10 10
+PEN_NORMAL                             09
+PAINT_ROUNDRECT                        16 68 00 CC 00 90 00 1C 01 0C 0C
+FRAME_POLY  a five-point star          28 06 5A 01 56 00 70 01 9B 00 36 01 70 00 7E 01 70 00 44 01 9B 00 5A 01 56 00
+FILL_RECT   a brick pattern            14 B8 00 54 00 F4 00 E0 00 FF 80 80 80 FF 08 08 08
+PAINT_OVAL                             1A BE 00 FA 00 EE 00 4A 01
+INVERT_RECT a selection                13 C8 00 96 00 E6 00 22 01
+MOVE_TO     a line                     0A F0 00 EC 00
+LINE_TO                                1D 68 01 B4 00
+```
+
+La scena costa al QDE circa 112.000 istruzioni con il desktop (circa 0,1 us l'una, il blitter a parte): `FRAME_OVAL`, `PAINT_ARC`, i poligoni e le linee sono quasi tutto,
+perche' si disegnano riga per riga.
+
+### Ridisegnare con un comando
+
+Una finestra ricomposta spesso (perche' un'altra le e' passata sopra) non deve essere rimandata byte per byte: si **registra** una volta nella VRAM e si rilancia.
+OpenGEOS lo fa per ogni finestra:
+
+```
+REC_BEGIN  70 00 FC 01 00 04    ; registra a $1FC00, spazio per 1024 byte (i comandi vengono eseguiti e anche scritti li')
+   ... i 27 comandi della finestra ...
+REC_END    71                   ; risponde con la lunghezza (2 byte): 274; 0 se non ci stava
+...
+EXEC_LIST  72 00 FC 01 12 01    ; la stessa finestra, ridisegnata con 6 byte (lista a $1FC00, 274 = $0112 byte)
+```
 
 ## Regola d'oro: l'hardware non cambia
 
@@ -178,13 +280,16 @@ Yosys 0.52 + nextpnr 0.7 (Debian 13), `./build.sh`:
 | EBR | 17 | 23 (memoria programmi 16, registri 2, dati 2, stack 1, code 2) |
 | DSP | 0 | 1 (il moltiplicatore) |
 | SPRAM | 4 | 4 (la VRAM) |
-| Fmax | 31,8 MHz | **26,7-26,9 MHz** con le immagini (semi 0, 1, 2); 32,6 MHz prima (una sola semina: non e' stata fatta la media su 24 come per blit-0.1) |
+| Fmax | 31,8 MHz | **25,5-27,3 MHz** con le immagini (semi 0-6: 26,70 26,88 26,74 25,91 27,27 27,06 25,54); 32,6 MHz prima (una sola semina: non e' stata fatta la media su 24 come per blit-0.1) |
 
-**Le immagini (2026-12-20) costano 313 LC e circa 6 MHz**: il percorso critico e' quello del bus verso la finestra del blitter
+**Le immagini (2026-12-20) costano 313 LC e circa 5 MHz**: il percorso critico e' quello del bus verso la finestra del blitter
 (`access_addr`, a monte del multiplexer `halt_r`), che con l'83% di celle usate non si piazza piu' vicino; l'RTL delle immagini non e' sul percorso
-critico, ma e' la sua area a peggiorarlo. **Da fare prima di una prova su scheda**: recuperare il margine di 28 MHz (togliere area dall'unita'
-delle immagini: per esempio un contatore all'indietro dello spazio che resta al posto di `rn` e del comparatore, la lunghezza calcolata dal
-firmware da `ra`; oppure registrare il confronto; poi ripetere i semi).
+critico, ma e' la sua area a peggiorarlo. **Il margine di 28 MHz (+12 %) non e' stato recuperato, e non serve**: per decisione dell'utente
+(2026-12-20) la condizione e' che il progetto chiuda il clock di **25,000 MHz**, e lo chiude con tutti e sette i semi provati (+2 % nel peggiore, +9 % nel
+migliore). Chi vuole piu' margine puo' togliere area dall'unita' delle immagini (un contatore all'indietro dello spazio che resta al posto di `rn` e del comparatore, la
+lunghezza calcolata dal firmware da `ra`; oppure registrare il confronto) e ripetere i semi con `tools/seeds.sh`. Il solo percorso che `icetime` (che non conosce i vincoli
+di nextpnr) dice oltre i 40 ns e' combinatorio dal pin `extbus_a` al pin `extbus_d` (la lettura del bus, 54,2 ns; blit-0.1 41,3): conta il tempo di accesso dell'host
+(centinaia di ns sull'Atari, sul C64 e sull'Apple II), non il clock.
 
 La versione a un solo clock per istruzione (decodifica, lettura dei registri, addizionatore, multiplexer del
 risultato e flag in 40 ns) chiudeva a 14 MHz e usava 5400 celle; il percorso a due fasi con predecodifica ha
@@ -205,6 +310,7 @@ la toolchain FPGA):
 | `desktop` | dopo l'accensione la VRAM ha la scacchiera grigia e il video e' acceso |
 | `sys` | discovery, code e contatori, comandi di sistema, registri del cursore, halt / restart, caricamento firmware |
 | `rtl` | **il chip intero** (`top.v`) contro lo stesso riferimento, passando dai registri del bus: il testbench scrive i byte come la CPU e legge le risposte; confronto della VRAM. Lento (minuti) |
+| `gatelevel` | (script a parte: `test/gatelevel.sh`) **il chip intero dai soli pin del bus** (`tb_qd_gl.v`): con il desktop del power-on, disegno, immagini, interrupt, cursore, colori e una somma di controllo dei pin VGA clock per clock, prima sull'RTL e poi sulla **netlist** del bitstream (`out/qd.json`, simulata con i modelli di celle di Yosys); i due log devono essere uguali. Lento (la netlist: quindici minuti o piu') |
 | `video` | ogni pixel visibile di 16 frame (bitmap, cursore ai bordi e fuori, colori, cambio di base) contro un modello nel testbench, larghezza dei sincronismi, impulso di vblank. Lento (circa 10 minuti) |
 
 Aiuti per cercare un errore in `qd_test` (variabili d'ambiente): `QD_STEP=1` esegue un comando alla volta e dice il primo dopo il
@@ -213,8 +319,8 @@ quale la VRAM del motore differisce da quella del riferimento; `QD_DUMPDIR=dir` 
 righe del firmware che non sono mai girate. Le maschere di COPY_MASK scritte alla generazione stanno in 0x16000-0x1AFFF e non si
 sovrappongono mai (il motore esegue dopo che l'intera scena e' stata generata); le sorgenti di COPY_BITS stanno sotto 0x16000.
 
-Non fatto: simulazione della netlist dopo la sintesi, prova su scheda. `test/qd_bench.c` stampa il costo in
-istruzioni dei comandi comuni sul simulatore.
+`test/qd_bench.c` stampa il costo in istruzioni dei comandi comuni sul simulatore; `test/qd_demo.sh` esegue sul firmware il flusso dell'esempio di questo file e salva lo schermo
+(`doc/veraqd-demo.png`). Non fatto: prova su scheda.
 
 ## Build
 
@@ -225,12 +331,12 @@ test/run.sh         # i test veloci
 
 `toolchain.sh` sceglie Yosys / nextpnr (oss-cad-suite in `~/oss-cad-suite` se c'e' , altrimenti quelli di sistema:
 Debian 13 qui, Debian 11 in ufficio). `build.sh` non scrive il `.bin` se la verifica dei pin fallisce, se nextpnr non
-chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (28 MHz).
+chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (25,0 MHz; `MIN_FMAX=28` chiede il margine del 12 %). `tools/seeds.sh` prova altri semi di nextpnr sulla stessa netlist.
 
 ## Cosa manca
 
 1. Provare su scheda (e in atari800 / VEBRA: l'emulatore va esteso con questi registri; `VERA.SYS` va riscritto).
-2. Sintesi con piu' semi per avere il minimo di Fmax; simulazione della netlist.
+2. Piu' margine sul clock (togliere area dall'unita' delle immagini), se la prima scheda lo chiede; la simulazione della netlist e' `test/gatelevel.sh`.
 3. Il resto del livello 2: regioni, ridimensionamento in CopyBits, stili di testo, traslazione delle immagini (vedi la tabella sopra).
 4. Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano circa 190 istruzioni per riga perche' ogni
    riga passa da `paint_local`; unire righe uguali consecutive e un percorso corto per il clip singolo li

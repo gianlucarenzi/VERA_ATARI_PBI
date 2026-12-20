@@ -115,8 +115,8 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - **2026-12-20 sera (richiesta dell'utente: "verifica il bitstream con le immagini perche' non arriva ai 28 MHz di margine. Se e' possibile stare dentro con un clock di 25,000 MHz allora il build del bitstream si puo' fare")**:
   il vincolo che conta e' il clock di 25,000 MHz (periodo 40 ns), non il margine di 28 MHz che avevo messo io in `build.sh`. `MIN_FMAX=25.0 ./build.sh`
   (Yosys 0.52 + nextpnr 0.7): **nextpnr chiude a 26,70 MHz (PASS a 25,00 MHz), `out/qd.bin` scritto (104.090 byte; `out/` e' ignorata da git, non si committa)**.
-  Altri semi sullo stesso netlist (solo nextpnr): 1 26,88, 2 26,74, 3 25,91, 4 27,27, 5 25,95 MHz: tutti chiudono i 25 MHz, margine tra il 4 % e il 9 %
-  (blit-0.1 aveva il 18-25 %). `iceunpack` + `icepack` restituiscono il `.bin` byte per byte. `icebox_vlog` non gestisce l'UP5K (errore sul PLL): niente
+  Altri semi sullo stesso netlist (solo nextpnr, valori FINALI; nel commit e9be856 il seme 5 e' scritto 25,95 per una lettura a meta' corsa: e' 27,06): 1 26,88, 2 26,74, 3 25,91, 4 **27,27**, 5 27,06, 6 25,54 MHz (7 e 8 fermati):
+  tutti chiudono i 25 MHz, margine tra il 2 % e il 9 % (blit-0.1 aveva il 18-25 %). Il seme 4 e' il migliore. `iceunpack` + `icepack` restituiscono il `.bin` byte per byte. `icebox_vlog` non gestisce l'UP5K (errore sul PLL): niente
   simulazione del piazzamento; si simula il netlist di Yosys. Attenzione: `icetime` dice "25 MHz FAILED" (55 ns) ma il percorso e' **combinatorio dal pin
   `extbus_a` al pin `extbus_d`** (lettura del bus: nextpnr lo chiama `<async> -> <async>`, 54,2 ns; blit-0.1 41,3 ns), non passa dal clock a 25 MHz: conta il tempo
   di accesso dell'host (Atari 1,79 MHz, C64 e Apple II 1 MHz: centinaia di ns), non il vincolo del bitstream.
@@ -124,6 +124,9 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
   poligono, griglia di GET_PIXEL), immagini (registrazione, EXEC_LIST, overflow, lista che salta), interrupt, cursore e colori, e una somma di controllo dei pin VGA
   clock per clock; lo stesso file gira sull'RTL (`test/gatelevel.sh rtl`, 1-2 minuti: **PASS**, checksum VGA 3a5bad95) e sul netlist `out/qd.json`
   (lento), e i due log devono essere uguali. **Il confronto sul netlist e' in corso mentre scrivo: il suo esito e' nel commit successivo.**
+- `README.md` di qd-0.1 (2026-12-20, richiesta dell'utente: "esalta il fatto che la VERAQD e' una GPU con istruzioni, ottimizzata per il lavoro grafico a finestre a 1 bit per supportare processori 6502 [...] OpenGEOS, GEOS, System 7 QuickDraw" e "con esempi e screenshot"):
+  riscritto l'inizio, con una sezione "Esempi" (un comando dalla 6502, una finestra di 27 comandi / 274 byte, registrare e ridisegnare con `EXEC_LIST`) e le schermate in `doc/`.
+  `doc/veraqd-demo.png` viene da `test/qd_demo.sh` (`tools/qd_demo.py` fa il flusso, `test/qd_demo.c` lo esegue sul firmware del bitstream con il simulatore del processore).
 - `test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]`: tutti PASS (rtl e video sono lenti).
 
 **Livello 2 (2026-12-20, solo firmware: nessuna modifica dell'RTL, il core non e' stato toccato)**: `fw/qd_poly.s` (poligoni
