@@ -423,7 +423,10 @@ cb_cd:  LDA r1, CB_N
         BEQ cb_ret
         LDI r9, #PIECES
         CMP r1, #1
-        BLE cb_fwd                  ; one piece: no ordering
+        BNE cb_many
+        MOV r0, r9                  ; one piece: no ordering, straight to the blitter
+        JMP cb_blit
+cb_many:
         LDA r2, SB_L                ; several pieces of the same bitmap: order them so that no piece
         LDA r3, BM_L                ; writes where another one still has to read
         CMP r2, r3
@@ -573,27 +576,14 @@ cb_blit:
         LDA r9, SB_H
         ADC r10, r9
         AND r2, #7                  ; SBIT
-        MOV r11, r6                 ; the destination is after the source in memory (bit addresses)?
-        SHL r11, #3
-        OR r11, r8
-        MOV r12, r6
-        SHR r12, #13
-        MOV r13, r7
-        SHL r13, #3
-        OR r12, r13
-        MOV r13, r1
-        SHL r13, #3
-        OR r13, r2
-        MOV r14, r1
-        SHR r14, #13
-        MOV r9, r10
-        SHL r9, #3
-        OR r14, r9
-        CLR r5                      ; r5 = 1: backwards
-        CMP r12, r14
+        CLR r5                      ; r5 = 1: backwards, when the destination is after the source in memory
+        CMP r7, r10                 ; (byte address: high word, low word; then the bit)
         BHI cbb_rev
         BNE cbb_prog
-        CMP r11, r13
+        CMP r6, r1
+        BHI cbb_rev
+        BNE cbb_prog
+        CMP r8, r2
         BLS cbb_prog
 cbb_rev:
         LDI r5, #1

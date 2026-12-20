@@ -317,17 +317,17 @@ whole screen takes 2.3 ms, a 200x100 XOR 0.64 ms, a glyph 13 us). One instructio
 | FILL_RECT with a pattern | 203 | 1 |
 | INVERT_RECT | 161 | 1 |
 | LINE (any slope, 1x1 pen) | 190-211 | 1 |
-| COPY_BITS (any size) | 269 | 1 |
-| SCROLL_RECT | 563 | 2 |
-| MOVE_RECT | 296 | 1 |
-| DRAW_CHAR (font already selected) | about 320 | 1 |
-| DRAW_STRING, 20 characters | 6356 | 20 |
-| the same in bold | 18227 | 20 |
+| COPY_BITS (any size) | 239 | 1 |
+| SCROLL_RECT | 533 | 2 |
+| MOVE_RECT | 266 | 1 |
+| DRAW_CHAR (font already selected) | 231 | 1 |
+| DRAW_STRING, 20 characters | 2028 | 20 |
+| the same in bold | 17661 | 20 |
 | PAINT_OVAL 200x200 | 38348 | 200 |
 | FRAME_OVAL 200x100 | 41347 | 198 |
 | PAINT_ROUNDRECT 200x100, corners 16 | 14854 | 100 |
 | 8 clip rectangles, PAINT_RECT of the screen | 804 | 8 |
-| COPY_MASK 32x32 | 1879 | 4 |
+| COPY_MASK 32x32 | 1750 | 4 |
 | GET_FONT_INFO | about 90 | 0 |
 | FRAME_POLY, 4 lines | 942 | 4 |
 | PAINT_POLY, triangle 150 rows high | 72822 | 149 |
@@ -335,6 +335,11 @@ whole screen takes 2.3 ms, a 200x100 XOR 0.64 ms, a glyph 13 us). One instructio
 | PAINT_ARC 200x200, 90 degrees | 67293 | 100 |
 | PAINT_ARC 200x200, whole ellipse (= PAINT_OVAL) | 38362 | 200 |
 | FRAME_ARC 200x200, 200 degrees | 9989 | 34 |
+
+A plain character (no bold, no italic) goes straight to the blitter when the port has one clip rectangle and the character lies
+inside it and inside the bounds: about 100 instructions a character, plus about 70 once per DRAW_CHAR / DRAW_STRING. Any other case
+(several clip rectangles, a character cut by the clip, bold or italic, a font stored below the bitmap in the VRAM) takes the general
+CopyBits path, about 320 instructions a character, 880 in bold; the result is the same pixel for pixel.
 
 So a window can be painted, framed and titled in well under a millisecond; the cost of a command is mostly
 the time the CPU needs to write it. Polygons and arcs are the slow ones (about 50 us a row: one division per edge crossing, and
@@ -345,7 +350,7 @@ the loop visits every edge on every row); they are meant for shapes that are not
 While the QDE is halted (QD_CTRL bit 0), write the address to FW_ADDR ($11, $12), then the words: low byte to
 $13, high byte to $14 (this stores it and steps the address). `tools/qdasm.py` assembles `fw/qd.s` into
 `src/qd_fw.hex`, which is also what the bitstream starts with. Then write QD_CTRL = 2 (RESTART). The program
-memory holds 4096 words; the supplied firmware uses 3442.
+memory holds 4096 words; the supplied firmware uses 3602.
 
 ## Verification
 

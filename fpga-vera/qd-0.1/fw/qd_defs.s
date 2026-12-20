@@ -104,6 +104,13 @@
 .equ AV_R,      0xC9
 .equ CB_I,      0xCA
 .equ CB_K,      0xCB
+.equ GF_OK,      0xCC    ; glyph fast path of draw_char (tx_prep sets it once per DRAW_CHAR / DRAW_STRING):
+.equ GF_ECL,     0xCD    ;   1 = the cells of this command go straight to the blitter; the one clip rectangle
+.equ GF_ECR,     0xCE    ;   inside the bounds: left, right; VRAM address of the row of cells; ROP; bytes of a glyph
+.equ GF_DL,      0xCF
+.equ GF_DH,      0xDC
+.equ GF_ROP,     0xDD
+.equ GF_GSZ,     0xDE
 .equ STR_N,     0xDA    ; draw_string / string_width: characters left
 .equ STR_W,     0xDB    ; string_width: the sum
 .equ IT_OW0,     0xF0    ; ellipse tables: the shape each slot holds (ow, oh; ow = 0: none yet)

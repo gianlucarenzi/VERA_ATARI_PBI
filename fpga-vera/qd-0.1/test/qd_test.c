@@ -281,7 +281,7 @@ static void gen_copy(void)
              dr.top, dr.left, dr.bottom, dr.right, mode);
     }
 }
-#define FONT_AT 0x1C000          /* font blocks: 0x500 bytes each up to 0x1F000 (the engine reads them, never writes) */
+static long FONT_AT = 0x1C000;   /* font blocks: 0x500 bytes each up to 0x1F000 (the engine reads them, never writes); 0x200 up to 0x2F00 in the scenes whose bitmap lies above them */
 #define FONT_SLOT 0x500
 #define MAX_FONTS 9
 static Font fonts[MAX_FONTS];
@@ -339,6 +339,7 @@ static void gen_text(void)
     if (k == 1) { int f = rr(0, 7); thePort->txFace = f; put8(OP_TEXT_FACE); put8(f); note("TEXT_FACE %d\n", f); return; }
     if (k == 2) { int m = rr(0, 7); thePort->txMode = m; put8(OP_TEXT_MODE); put8(m); note("TEXT_MODE %d\n", m); return; }
     if (k == 3) { thePort->txFont = 0; put8(OP_TEXT_FONT); put24(0xFF0000); note("TEXT_FONT none\n"); return; }
+    if (k >= 4 && k < 10 && rr(0, 3) == 0) { if (rr(0, 2)) c_clip_rect(); else c_clip_rects(); }   /* text through a clip of its own */
     if (k == 4 && rr(0, 1)) c_move_to();
     if (k < 8) {
         int ch = rr(thePort->txFont->first - 2, thePort->txFont->last + 2);
@@ -666,8 +667,13 @@ static int run_scene(int groups, int ncmds, const char *dump)
     mask_top = 0x16000;
     if (!init_vram) init_vram = malloc(RV_SIZE);
     memcpy(init_vram, vram, VRAM_SIZE);
+    FONT_AT = 0x1C000;
     if (rr(0, 4) == 0) { rb = 80; w = 640; h = 480; base = 0; }
-    else { rb = rr(6, 40); w = rr(rb * 8 - 7, rb * 8); h = rr(20, 120); base = rr(0x2000, 0xF000) & ~1; }
+    else {
+        rb = rr(6, 40); w = rr(rb * 8 - 7, rb * 8); h = rr(20, 120); base = rr(0x2000, 0xF000) & ~1;
+        if (rr(0, 5) == 0) { base = 0x10000 + (rr(0, 0xC00) & ~1); if (rr(0, 1)) FONT_AT = 0x200; }   /* the bitmap in the same 64 KB as the fonts (the copy compares low words), or above them (high words) */
+        else if (rr(0, 3) == 0) { FONT_AT = 0x200; base = rr(0x3000, 0xF000) & ~1; }   /* the fonts below the bitmap: the copy runs backwards */
+    }
     qd_set_rect(&b, rr(-100, 100), rr(-100, 100), 0, 0);   /* (left, top) */
     { short l = b.left, t = b.top; qd_set_rect(&b, l, t, l + w, t + h); }
     memset(&bmap, 0, sizeof bmap);
@@ -731,6 +737,7 @@ static int run_scene(int groups, int ncmds, const char *dump)
             printf("VRAM differs at %05lx: engine %02x reference %02x\n", i, vram[i], ref_vram[i]);
             goto fail;
         }
+    if (Q.dir_bad) { printf("%ld of %ld blitter copies ran in the wrong direction\n", Q.dir_bad, Q.blits); goto fail; }
     if (Q.res_wr != elen || memcmp(Q.res, expect, elen)) {
         printf("results differ: engine %ld bytes, reference %ld\n", (long)Q.res_wr, elen);
         for (i = 0; i < elen && i < Q.res_wr; i++) if (Q.res[i] != expect[i]) { printf("  byte %ld engine %02x reference %02x\n", i, Q.res[i], expect[i]); break; }

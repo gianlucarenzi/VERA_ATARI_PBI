@@ -106,7 +106,7 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - RTL: `qde_core.v` (processore a due fasi D/X con predecodifica), `qde_sys.v` (code, I/O, caricamento firmware),
   `mono_video.v` (640x480 1 bpp + cursore 16x16 con maschera), `top.v` (bus come blit-0.1). Blitter, `vram_if`,
   `addr_data`, SPI, I2S a riposo: da blit-0.1 invariati.
-- Firmware `fw/*.s` (3442 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
+- Firmware `fw/*.s` (3602 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
   riferimento C `test/qd_ref.h` (porting del QuickDraw di OpenGEOS).
 - Tutte le funzioni di `OpenGEOS/inc/og_qd.h`: rettangoli, rettangoli arrotondati, ovali, linee (veloci con il
   blitter), penna/pattern/modi, porte salvabili, clip a 8 rettangoli, CopyBits (VRAM o flusso, sovrapposizione),
@@ -125,11 +125,23 @@ mutazioni di poligoni, archi e CopyMask rilevate (i mutanti rimasti sono equival
 vuoti gia' scartati dal clip); RTL a chip intero 8 scene con poligoni, archi e CopyMask uguali al riferimento; `test/run.sh` completo
 passato; `build.sh` invariato (4114 LC 77 %, Fmax 32,56 MHz: l'RTL non e' cambiato, il bitstream porta solo il firmware nuovo).
 
+**Percorso veloce dei glifi (2026-12-20, dopo il livello 2, solo firmware)**: `tx_prep` (una volta per DRAW_CHAR / DRAW_STRING) e il
+ramo veloce di `draw_char` in `fw/qd_text.s`: il carattere semplice (senza grassetto / corsivo) con un solo rettangolo di clip, dentro
+il clip e i limiti, e con il font sopra la bitmap in memoria, programma il blitter direttamente (variabili `GF_*` in `qd_defs.s`,
+0xCC-0xCF e 0xDC-0xDE); ogni altro caso torna al percorso generico (CopyBits) con lo stesso risultato. DRAW_STRING di 20 caratteri:
+6356 -> 2028 istruzioni (circa 100 a carattere, da 320). In `cb_blit` il confronto di direzione usa gli indirizzi byte e `cb_run` con un
+solo pezzo salta il ciclo dei pezzi: COPY_BITS 269 -> 239 istruzioni. Firmware 3602 parole su 4096 (494 libere).
+Test: `qde_iss.h` conta ora le copie del blitter con direzione sbagliata (`dir_bad`, regola: indietro se e solo se la prima riga di
+destinazione parte dopo quella di origine) e `qd_test` le segnala: prima la direzione non era osservabile nel simulatore (il modello del
+blitter legge da una copia della VRAM). Il generatore mette a volte la bitmap a 0x10000 (stesso blocco da 64 KB del font) o il font a
+0x200 (sotto la bitmap), e il testo passa spesso da un clip proprio (CLIP_RECT / CLIP_RECTS). Mutanti rimasti: solo equivalenti (clip
+disgiunti con NCLIP = 2; il limite superiore dei limiti, coperto dal controllo di y >= 0).
+
 **Non fatto**: regioni, immagini (liste di comandi in VRAM: servirebbe leggere GETB dalla VRAM, cioe' una modifica di `qde_sys.v`),
 ridimensionamento in CopyBits, stili di testo ombra/contorno/condensato/esteso, SeedFill/CalcMask, AngleFromSlope/PtToAngle;
 sintesi con piu' semi; netlist dopo la sintesi; scheda reale; atari800/VEBRA e `VERA.SYS` per i nuovi registri;
-percorsi veloci nel firmware per DRAW_CHAR / DRAW_STRING (330 istruzioni a carattere, quasi tutte in COPY_BITS generico),
-per ovali e rettangoli arrotondati (190 istruzioni a riga) e per i poligoni (lati attivi incrementali). Il PLL a 50 MHz e'
+percorsi veloci nel firmware per il testo in grassetto / corsivo (880 istruzioni a carattere), per ovali e rettangoli
+arrotondati (190 istruzioni a riga) e per i poligoni (lati attivi incrementali). Il PLL a 50 MHz e'
 stato discusso e scartato per ora: il design chiude a 32,6 MHz, servirebbe una pipeline piu' profonda in core e blitter.
 
 Comandi:

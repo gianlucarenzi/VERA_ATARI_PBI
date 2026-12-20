@@ -27,6 +27,7 @@ typedef struct {
     uint16_t scan;
     long instrs;
     long blits;                           /* blitter runs (BGO) */
+    long dir_bad;                         /* copies that ran in the wrong direction (see BGO) */
     uint32_t hits[PM_SIZE];               /* executions per program address (coverage of the firmware) */
     int stalled;                          /* last step stalled on an empty FIFO */
 } qde_t;
@@ -65,7 +66,7 @@ static void qde_reset(qde_t *q)      /* registers, data memory and I/O state; th
     q->cmd_rd = q->cmd_wr = q->res_rd = q->res_wr = 0;
     q->va = 0; q->vinc = 0; q->bidx = 0; q->irq = 0;
     memset(q->cur, 0, sizeof q->cur);
-    q->scan = 0; q->instrs = 0; q->blits = 0; q->stalled = 0;
+    q->scan = 0; q->instrs = 0; q->blits = 0; q->dir_bad = 0; q->stalled = 0;
 }
 
 __attribute__((unused)) static void qde_push_cmd(qde_t *q, const uint8_t *p, long n)
@@ -208,7 +209,15 @@ static int qde_step(qde_t *q)
             case 3: vram[q->va & (VRAM_SIZE - 1)] = a; q->va += q->vinc; break;
             case 4: q->bidx = a & 63; break;
             case 5: qde_blt_write(q, a & 255); if (wide) qde_blt_write(q, a >> 8); break;
-            case 6: if (a & 1) { blit_t bb; rf_to_blit(&bb); model_exec(&bb); q->blits++; } break;
+            case 6: if (a & 1) {
+                blit_t bb;
+                rf_to_blit(&bb);
+                if (!bb.line && bb.smode >= 2) {      /* a copy: it must run backwards exactly when its first row starts after the source's */
+                    long dt = bb.dst + (bb.rev ? (long)bb.hm1 * bb.dpitch : 0), st = bb.src + (bb.rev ? (long)bb.hm1 * bb.spitch : 0);
+                    if (((dt * 8 + bb.dbit) > (st * 8 + bb.sbit)) != bb.rev) q->dir_bad++;
+                }
+                model_exec(&bb); q->blits++;
+            } break;
             case 7: q->irq = 1; break;
             case 8: case 9: case 10: case 11: case 12: case 13: case 14: case 15: q->cur[port - 8] = a; break;
             default: break;

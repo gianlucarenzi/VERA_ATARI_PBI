@@ -30,7 +30,7 @@ deve stare. Una macchina a stati cablata per ogni funzione fissa l'elenco il gio
 funzione in piu' costa celle che non ci sono (il blitter da solo ne usa 1100). Per questo il motore e' un
 **processore piccolo con il programma in RAM** (EBR di 4096 parole):
 
-* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 3442 parole su 4096), non logica: aggiungerne una non
+* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 3602 parole su 4096), non logica: aggiungerne una non
   costa area e non richiede una nuova sintesi, basta caricare un programma piu' lungo dal bus
   (`$11-$14`) o ricompilare `src/qd_fw.hex`;
 * quello che l'RTL fissa davvero e' poco: le **primitive** (blitter a 1 bpp con 16 ROP, linee, pattern 8x8),
@@ -147,7 +147,7 @@ QuickDraw di OpenGEOS. Rispetto al QuickDraw del Macintosh:
 | Stili di testo ombra, contorno, condensato, esteso; TextSize in scala; TextBox | **non fatto** |
 | Immagini (OpenPicture, DrawPicture) | **non fatto** |
 
-Il firmware occupa 3442 parole su 4096: ne rimangono 654. Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
+Il firmware occupa 3602 parole su 4096: ne rimangono 494. Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
 tavola del seno; CopyMask 235; GetFontInfo 25). Le regioni complete (liste di scanline con unione, intersezione,
 differenza) non ci stanno insieme al resto; stili di testo, immagini (liste di comandi in VRAM) e ridimensionamento ci starebbero
 in parte (le immagini richiedono una piccola modifica dell'RTL per leggere i comandi dalla VRAM).
@@ -216,8 +216,9 @@ chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (28 MHz).
 3. Il resto del livello 2: regioni, immagini, ridimensionamento in CopyBits, stili di testo (vedi la tabella sopra).
 4. Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano circa 190 istruzioni per riga perche' ogni
    riga passa da `paint_local`; unire righe uguali consecutive e un percorso corto per il clip singolo li
-   porterebbe a un terzo. Lo stesso per DRAW_CHAR / DRAW_STRING (circa 330 istruzioni a carattere, quasi tutte nel
-   percorso generico di COPY_BITS: un percorso corto per il clip singolo le porterebbe a 60-80) e per i poligoni (lati attivi
-   con passo incrementale invece di una divisione per attraversamento).
+   porterebbe a un terzo. Lo stesso per i poligoni (lati attivi con passo incrementale invece di una divisione per
+   attraversamento) e per il testo in grassetto / corsivo (880 istruzioni a carattere: la cella si costruisce riga per riga).
+   Fatto: il carattere semplice dentro il clip va dritto al blitter (circa 100 istruzioni a carattere invece di 320: `tx_prep`
+   e il percorso veloce di `draw_char` in `fw/qd_text.s`), e COPY_BITS costa 239 istruzioni invece di 269.
 5. Il registro `$1A` e' riservato; i registri cursore diretti (`$15-$19`) non hanno un comando equivalente per
    la forma (solo `CURSOR_SHAPE`).

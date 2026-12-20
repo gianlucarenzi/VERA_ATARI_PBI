@@ -115,6 +115,7 @@ sw_d:   LDA r0, STR_W
 h_draw_string:
         RD8 r0
         STA r0, STR_N
+        CALL tx_prep
 ds_l:   LDA r0, STR_N
         TST r0, r0
         JEQ main
@@ -125,12 +126,170 @@ ds_l:   LDA r0, STR_N
         B ds_l
 
 h_draw_char:
+        CALL tx_prep
         RD8 r0
         CALL draw_char
         JMP main
 
+; tx_prep: can the plain cells of this command go straight to the blitter (GF_OK = 1)?  Yes when a font of 1..24 rows is set,
+; the face has no bold / italic, there is one clip rectangle, and the row of cells (pen.v - ascent, height rows) is inside the
+; clip and the bounds.  The horizontal test is done glyph by glyph (draw_char) against GF_ECL / GF_ECR.  Every test that could
+; wrap a 16 bit value gives up: the general path (CopyBits) then does the work, with the same result.
+tx_prep:
+        CLR r0
+        STA r0, GF_OK
+        LDA r1, FONT_OK
+        TST r1, r1
+        JEQ txp_ret
+        LDA r1, NCLIP
+        CMP r1, #1
+        JNE txp_ret
+        LDA r1, TXFACE
+        AND r1, #3
+        JNE txp_ret
+        LDA r1, FT_H
+        CMP r1, #1
+        JLT txp_ret
+        CMP r1, #24
+        JGT txp_ret
+        LDA r2, PNLOC_V
+        LDA r3, FT_A
+        SUB r2, r3                  ; T, the top of the cells
+        LDA r3, PNLOC_V             ; (the ascent is 0..255: a wrap makes T bigger than the pen)
+        CMP r2, r3
+        JGT txp_ret
+        LDA r4, CLIP+0
+        LDA r5, BND_T
+        MAXS r4, r5                 ; the clip and the bounds: top
+        CMP r2, r4
+        JLT txp_ret
+        LDA r6, CLIP+2
+        LDA r5, BND_B
+        MINS r6, r5                 ; bottom
+        ADD r1, r2                  ; T + height
+        CMP r1, r2
+        JLE txp_ret
+        CMP r1, r6
+        JGT txp_ret
+        LDA r5, BND_T
+        SUB r2, r5                  ; y, in the pixels of the bitmap (>= 0, or it wrapped)
+        JMI txp_ret
+        LDA r4, CLIP+1
+        LDA r5, BND_L
+        MAXS r4, r5
+        STA r4, GF_ECL
+        LDA r4, CLIP+3
+        LDA r6, BND_R
+        MINS r4, r6
+        STA r4, GF_ECR
+        SUB r4, r5                  ; right - bounds.left: < 0 when empty or too wide for 16 bits
+        JMI txp_ret
+        LDA r6, ROWB                ; the row of cells: bitmap + y * rowbytes
+        MUL r2, r6
+        MFH r7
+        LDA r3, BM_L
+        ADD r2, r3
+        LDA r3, BM_H
+        ADC r7, r3
+        STA r2, GF_DL
+        STA r7, GF_DH
+        LDA r9, TXMODE
+        AND r9, #7
+        LI r11, roptab
+        ADD r11, r9
+        LDP r9, [r11]
+        STA r9, GF_ROP
+        LDA r1, FT_H
+        LDA r2, FT_RB
+        MUL r1, r2
+        STA r1, GF_GSZ
+        LDI r0, #1
+        STA r0, GF_OK
+txp_ret: RET
+
 ; draw_char: r0 = char; the pen moves by its advance.  Nothing happens when the font has no such glyph.
+; The fast path (GF_OK, see tx_prep): a plain glyph that lies inside the clip is one blitter run, set up here.
 draw_char:
+        LDA r1, GF_OK
+        TST r1, r1
+        JEQ dc_gen
+        MOV r10, r0                 ; the character, for the general path
+        LDA r1, FT_FIRST
+        CMP r0, r1
+        JLT dc_ret
+        LDA r2, FT_LAST
+        CMP r0, r2
+        JGT dc_ret
+        SUB r0, r1
+        LDA r3, FT_WT_L
+        LDA r4, FT_WT_H
+        ADD r3, r0
+        CLR r15
+        ADC r4, r15
+        VSEEK0 r3, r4
+        IN r5, VRD                  ; adv
+        LDA r6, GF_GSZ              ; the glyph: first + index * bytes of a glyph
+        MUL r0, r6
+        MFH r7
+        LDA r3, FT_BI_L
+        ADD r0, r3
+        LDA r3, FT_BI_H
+        ADC r7, r3
+        LDA r2, PNLOC_H             ; the cell is L .. R: inside the clip (and R did not wrap, nor adv = 0)
+        LDA r3, GF_ECL
+        CMP r2, r3
+        JLT dcf_gen
+        MOV r4, r2
+        ADD r4, r5
+        CMP r4, r2
+        JLE dcf_gen
+        LDA r3, GF_ECR
+        CMP r4, r3
+        JGT dcf_gen
+        LDA r3, BND_L
+        SUB r2, r3                  ; x, in the pixels of the bitmap
+        MOV r8, r2
+        AND r8, #7                  ; DBIT
+        SHR r2, #3
+        LDA r3, GF_DL
+        ADD r2, r3
+        LDA r3, GF_DH
+        ADC r3, r15                 ; the destination
+        CMP r3, r7                  ; after the source in memory: the copy would have to run backwards
+        BHI dcf_gen
+        BNE dcf_go
+        CMP r2, r0
+        BHI dcf_gen
+        BNE dcf_go
+        TST r8, r8
+        BNE dcf_gen
+dcf_go: OUT BIDX, r15
+        OUTW BDAT, r2               ; 00-01 DST
+        OUT BDAT, r3                ; 02
+        OUT BDAT, r8                ; 03 DBIT
+        OUTW BDAT, r0               ; 04-05 SRC
+        OUT BDAT, r7                ; 06
+        OUT BDAT, r15               ; 07 SBIT
+        LDA r9, ROWB
+        OUTW BDAT, r9               ; 08-09 DPITCH
+        LDA r9, FT_RB
+        OUTW BDAT, r9               ; 0A-0B SPITCH
+        MOV r9, r5
+        DEC r9
+        OUTW BDAT, r9               ; 0C-0D WM1
+        LDA r9, FT_H
+        DEC r9
+        OUTW BDAT, r9               ; 0E-0F HM1
+        LDA r9, GF_ROP
+        OUT BDAT, r9                ; 10 ROP
+        LDI r9, #2
+        OUT BDAT, r9                ; 11 MODE: copy
+        LDI r9, #1
+        OUT BGO, r9
+        STA r5, T11
+        JMP dc_post
+dcf_gen: MOV r0, r10
+dc_gen:
         LDA r1, FONT_OK
         TST r1, r1
         JEQ dc_ret
@@ -291,6 +450,7 @@ dc_copy:
         LDA r0, TXMODE
         STA r0, CB_MODE
         CALL cb_run
+dc_post:
         LDA r1, TXFACE
         AND r1, #4
         BEQ dc_adv
