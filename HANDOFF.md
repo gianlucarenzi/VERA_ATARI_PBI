@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-20 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi con le immagini 4427 LC, 26,7-26,9 MHz (margine di 28 MHz NON raggiunto: da recuperare prima della scheda; senza immagini 4114 LC, 32,6 MHz); niente su scheda. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800 e TESTQD).
+Ultimo aggiornamento: 2026-12-20 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi con le immagini 4427 LC, 26,7 MHz con il seme 0 (chiude i 25,0 MHz: per decisione dell'utente basta questo, vedi "Stato di fpga-vera/qd-0.1"; il margine di 28 MHz non c'e'); `test/gatelevel.sh` nuovo; niente su scheda. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800 e TESTQD).
 
 ## Progetti in questo repo
 
@@ -111,7 +111,19 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - Tutte le funzioni di `OpenGEOS/inc/og_qd.h`: rettangoli, rettangoli arrotondati, ovali, linee (veloci con il
   blitter), penna/pattern/modi, porte salvabili, clip a 8 rettangoli, CopyBits (VRAM o flusso, sovrapposizione),
   ScrollRect/MoveRect, testo (grassetto, corsivo, sottolineato), utility sui rettangoli, cursore, colori, base video.
-- Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): con le immagini 4427/5280 LC (83%), 23 EBR, 1 DSP, 26,7-26,9 MHz (semi 0, 1, 2: **sotto il margine di 28**, `build.sh` non scrive il bitstream); prima delle immagini 4114 LC (77%), 32,6 MHz.
+- Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): con le immagini 4427/5280 LC (83%), 23 EBR, 1 DSP; prima delle immagini 4114 LC (77%), 32,6 MHz.
+- **2026-12-20 sera (richiesta dell'utente: "verifica il bitstream con le immagini perche' non arriva ai 28 MHz di margine. Se e' possibile stare dentro con un clock di 25,000 MHz allora il build del bitstream si puo' fare")**:
+  il vincolo che conta e' il clock di 25,000 MHz (periodo 40 ns), non il margine di 28 MHz che avevo messo io in `build.sh`. `MIN_FMAX=25.0 ./build.sh`
+  (Yosys 0.52 + nextpnr 0.7): **nextpnr chiude a 26,70 MHz (PASS a 25,00 MHz), `out/qd.bin` scritto (104.090 byte; `out/` e' ignorata da git, non si committa)**.
+  Altri semi sullo stesso netlist (solo nextpnr): 1 26,88, 2 26,74, 3 25,91, 4 27,27, 5 25,95 MHz: tutti chiudono i 25 MHz, margine tra il 4 % e il 9 %
+  (blit-0.1 aveva il 18-25 %). `iceunpack` + `icepack` restituiscono il `.bin` byte per byte. `icebox_vlog` non gestisce l'UP5K (errore sul PLL): niente
+  simulazione del piazzamento; si simula il netlist di Yosys. Attenzione: `icetime` dice "25 MHz FAILED" (55 ns) ma il percorso e' **combinatorio dal pin
+  `extbus_a` al pin `extbus_d`** (lettura del bus: nextpnr lo chiama `<async> -> <async>`, 54,2 ns; blit-0.1 41,3 ns), non passa dal clock a 25 MHz: conta il tempo
+  di accesso dell'host (Atari 1,79 MHz, C64 e Apple II 1 MHz: centinaia di ns), non il vincolo del bitstream.
+- `test/gatelevel.sh` + `test/tb_qd_gl.v` (nuovi): il chip intero dai soli pin del bus, con il desktop del power-on, disegno (rettangoli, ovale, linea,
+  poligono, griglia di GET_PIXEL), immagini (registrazione, EXEC_LIST, overflow, lista che salta), interrupt, cursore e colori, e una somma di controllo dei pin VGA
+  clock per clock; lo stesso file gira sull'RTL (`test/gatelevel.sh rtl`, 1-2 minuti: **PASS**, checksum VGA 3a5bad95) e sul netlist `out/qd.json`
+  (lento), e i due log devono essere uguali. **Il confronto sul netlist e' in corso mentre scrivo: il suo esito e' nel commit successivo.**
 - `test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]`: tutti PASS (rtl e video sono lenti).
 
 **Livello 2 (2026-12-20, solo firmware: nessuna modifica dell'RTL, il core non e' stato toccato)**: `fw/qd_poly.s` (poligoni
