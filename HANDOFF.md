@@ -102,7 +102,7 @@ di programma, 512 di dati).
 Dettagli, ISA, tabella dei comandi e di cosa manca: `fpga-vera/qd-0.1/README.md`; registri e comandi per chi
 programma: `Documentation/VERA-QD-0.1-Programmers-Reference.md` (inglese).
 
-Fatto e verificato **in simulazione** (nessuna prova su scheda; la simulazione della netlist: vedi `test/gatelevel.sh` sotto, confronto ancora aperto):
+Fatto e verificato **in simulazione** (nessuna prova su scheda; la netlist sintetizzata e' stata simulata con `test/gatelevel.sh`: PASS, vedi sotto):
 - RTL: `qde_core.v` (processore a due fasi D/X con predecodifica), `qde_sys.v` (code, I/O, caricamento firmware),
   `mono_video.v` (640x480 1 bpp + cursore 16x16 con maschera), `top.v` (bus come blit-0.1). Blitter, `vram_if`,
   `addr_data`, SPI, I2S a riposo: da blit-0.1 invariati.
@@ -123,13 +123,13 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda; la simulazione d
 - `test/gatelevel.sh` + `test/tb_qd_gl.v` (nuovi): il chip intero dai soli pin del bus, con il desktop del power-on, disegno (rettangoli, ovale, linea,
   poligono, griglia di GET_PIXEL), immagini (registrazione, EXEC_LIST, overflow, lista che salta), interrupt, cursore e colori, e una somma di controllo dei pin VGA
   clock per clock; lo stesso file gira sull'RTL (`test/gatelevel.sh rtl`, 1-2 minuti: **PASS**, checksum VGA 3a5bad95) e sul netlist `out/qd.json`
-  (lento), e i due log devono essere uguali. **Stato del confronto sul netlist (2026-12-21): NON ancora passato.** Primo giro (33 min): tutti i valori letti dal bus uguali, ma la somma dei pin VGA diversa
-  (RTL 3a5bad95, netlist a972fe22). Cause trovate e corrette, tutte del test e non della netlist: (1) l'RTL partiva con la VRAM a rampa e i contatori video vicini a fine quadro
-  (scorciatoia `__ICARUS__`), la netlist con VRAM a zero e contatori a 0,0 -> nuovi interruttori `QD_ZERO_VRAM` (`main_ram.v`) e `QD_REAL_RESET` (`mono_video.v`), usati solo da
-  `gatelevel.sh`; con essi i pin sono identici per i primi 3000 clock e per ogni 1000 clock fino a 122000; (2) il cursore partiva una riga piu' in alto nella netlist: `vline` del test
-  contava anche il fronte X->0 dell'hsync al clock 1 (solo nell'RTL) -> `if (nclk > 4)`, e `CURSOR_POS` ora e' chiamato 100 clock dopo un hsync (stessa fase in ogni giro). Un secondo giro,
-  con solo la (1) e l'allineamento, dava ancora una somma diversa (7c4c5422 / 6ac07422) per la causa (2), non ancora corretta allora. **Il giro con (1) e (2) corrette e' in corso mentre scrivo
-  (~25 min): il suo esito e' nel commit successivo; fino ad allora non si puo' dire che la netlist sia uguale all'RTL sui pin VGA.**
+  (lento), e i due log devono essere uguali. **Esito del confronto sul netlist (2026-12-21): PASS.** `test/gatelevel.sh` (RTL, poi la netlist di `out/qd.json` del `./build.sh` con seme 4) legge dal bus 71 valori uguali e i pin VGA danno la stessa
+  somma di controllo, 6ac07422 (X sui pin: 0; colore 0: 9678 pixel, colore 1: 9934), 21 minuti per la netlist. Il primo giro (RTL 3a5bad95, netlist a972fe22) differiva sui pin VGA per cause
+  del test, trovate con un checksum ogni 1000 clock e il log dei cambi dei pin: (1) l'RTL partiva con la VRAM a rampa e i contatori video vicini a fine quadro (scorciatoia `__ICARUS__`), la netlist con VRAM a
+  zero e contatori a 0,0 -> interruttori `QD_ZERO_VRAM` (`main_ram.v`) e `QD_REAL_RESET` (`mono_video.v`), usati solo da `gatelevel.sh`; con essi i pin sono uguali per ogni 1000 clock fino a 122000;
+  (2) il cursore partiva una riga piu' in alto nella netlist: `vline` del test contava anche il fronte X->0 dell'hsync al clock 1 (solo nell'RTL) -> `if (nclk > 4)`; `CURSOR_POS` ora e' chiamato
+  100 clock dopo un hsync. Prova che la causa era questa: con la (2) l'RTL da' 6ac07422, la stessa somma che la netlist aveva gia' dato nel giro precedente. Nessuna differenza trovata nella netlist.
+  Limite: e' la simulazione del netlist di Yosys con i modelli di celle, non del piazzamento di nextpnr (`icebox_vlog` non legge l'UP5K); vale per questo test e questo firmware.
 - `README.md` di qd-0.1 (2026-12-20, richiesta dell'utente: "esalta il fatto che la VERAQD e' una GPU con istruzioni, ottimizzata per il lavoro grafico a finestre a 1 bit per supportare processori 6502 [...] OpenGEOS, GEOS, System 7 QuickDraw" e "con esempi e screenshot"):
   riscritto l'inizio, con una sezione "Esempi" (un comando dalla 6502, una finestra di 27 comandi / 274 byte, registrare e ridisegnare con `EXEC_LIST`) e le schermate in `doc/`.
   `doc/veraqd-demo.png` viene da `test/qd_demo.sh` (`tools/qd_demo.py` fa il flusso, `test/qd_demo.c` lo esegue sul firmware del bitstream con il simulatore del processore).

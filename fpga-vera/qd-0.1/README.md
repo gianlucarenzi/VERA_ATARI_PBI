@@ -35,7 +35,7 @@ Questo file descrive il progetto: scelte, architettura, area, timing, test, cosa
 > modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini: 4427 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
 > 4 SPRAM; nextpnr chiude il clock di 25,000 MHz (25,5-27,3 MHz secondo il seme: senza `--seed`, il piazzamento predefinito di nextpnr: 26,70; con `--seed` 0-6: 27,19 26,88 26,74 25,91 27,27 27,06 25,54) e si scrive `out/qd.bin`** (`build.sh`, seme 4: 27,27 MHz) (prima delle immagini 4114 LC e
 > 32,6 MHz: vedi "Area e timing"). Il margine e' del 5-9 %, non del 12 % (28 MHz) che si chiedeva all'inizio: per decisione dell'utente basta chiudere i 25 MHz.
-> La netlist dopo la sintesi si simula con `test/gatelevel.sh` (vedi "Test"; **il confronto completo con l'RTL e' ancora in verifica**, vedi `HANDOFF.md`). **Niente e' ancora girato su una scheda.**
+> La netlist dopo la sintesi e' simulata con `test/gatelevel.sh` (vedi "Test"): **stesse letture dal bus e stessi pin VGA dell'RTL** (2026-12-21, netlist di Yosys con i modelli di celle; non e' il piazzamento di nextpnr). **Niente e' ancora girato su una scheda.**
 > Emulata in atari800, VICE e a2emu (`-veraqd`). Del "livello 2" mancano regioni,
 > ridimensionamento e stili di testo: vedi "Cosa copre" e "Cosa manca".
 
