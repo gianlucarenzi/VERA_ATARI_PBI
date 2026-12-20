@@ -114,8 +114,8 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): con le immagini 4427/5280 LC (83%), 23 EBR, 1 DSP; prima delle immagini 4114 LC (77%), 32,6 MHz.
 - **2026-12-20 sera (richiesta dell'utente: "verifica il bitstream con le immagini perche' non arriva ai 28 MHz di margine. Se e' possibile stare dentro con un clock di 25,000 MHz allora il build del bitstream si puo' fare")**:
   il vincolo che conta e' il clock di 25,000 MHz (periodo 40 ns), non il margine di 28 MHz che avevo messo io in `build.sh`. `MIN_FMAX=25.0 ./build.sh`
-  (Yosys 0.52 + nextpnr 0.7): **nextpnr chiude a 26,70 MHz (PASS a 25,00 MHz), `out/qd.bin` scritto (104.090 byte; `out/` e' ignorata da git, non si committa)**.
-  Altri semi sullo stesso netlist (solo nextpnr, valori FINALI; nel commit e9be856 il seme 5 e' scritto 25,95 per una lettura a meta' corsa: e' 27,06): 1 26,88, 2 26,74, 3 25,91, 4 **27,27**, 5 27,06, 6 25,54 MHz (7 e 8 fermati):
+  (Yosys 0.52 + nextpnr 0.7): **nextpnr chiude a 26,70 MHz (PASS a 25,00 MHz) senza `--seed` (il piazzamento predefinito, che NON e' `--seed 0`: quello dà 27,19), `out/qd.bin` scritto (104.090 byte; `out/` e' ignorata da git, non si committa)**.
+  Con `--seed` esplicito sullo stesso netlist (solo nextpnr, valori FINALI; in questo paragrafo e nel commit e9be856 il 26,70 era chiamato "seme 0": e' il predefinito, il seme 0 dà 27,19 (`tools/seeds.sh`); nel commit e9be856 il seme 5 e' scritto 25,95 per una lettura a meta' corsa: e' 27,06): 1 26,88, 2 26,74, 3 25,91, 4 **27,27**, 5 27,06, 6 25,54 MHz (7 e 8 fermati):
   tutti chiudono i 25 MHz, margine tra il 2 % e il 9 % (blit-0.1 aveva il 18-25 %). Il seme 4 e' il migliore. `iceunpack` + `icepack` restituiscono il `.bin` byte per byte. `icebox_vlog` non gestisce l'UP5K (errore sul PLL): niente
   simulazione del piazzamento; si simula il netlist di Yosys. Attenzione: `icetime` dice "25 MHz FAILED" (55 ns) ma il percorso e' **combinatorio dal pin
   `extbus_a` al pin `extbus_d`** (lettura del bus: nextpnr lo chiama `<async> -> <async>`, 54,2 ns; blit-0.1 41,3 ns), non passa dal clock a 25 MHz: conta il tempo

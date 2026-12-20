@@ -8,7 +8,8 @@
 # Env:     NEXTPNR_ARGS   extra nextpnr arguments, e.g. "--seed 7"
 #                         or "--timing-allow-fail" (never flash such a build)
 #          SEED           the placement seed when NEXTPNR_ARGS has none (default 4: the best of
-#                         0-6 with Yosys 0.52 + nextpnr 0.7: 27.27 MHz; another toolchain places differently,
+#                         0-6 with Yosys 0.52 + nextpnr 0.7: 27.27 MHz; no --seed at all, nextpnr's own
+#                         default, is another placement: 26.70. Another toolchain places differently,
 #                         tools/seeds.sh tries several on out/qd.json)
 #          MIN_FMAX       minimum Fmax in MHz that nextpnr must report (default 25.0: the clock is
 #                         25.000 MHz, so the design has to close it; MIN_FMAX=28 asks for the 12%
