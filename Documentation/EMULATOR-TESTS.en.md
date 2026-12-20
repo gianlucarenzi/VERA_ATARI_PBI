@@ -474,8 +474,10 @@ answers in order, rectangles (with a pattern, a clip and `SECT_RECT`), lines,
 ovals, round rectangles and a wide pen (with `GET_PIXEL` and by reading the
 VRAM), text (it copies the character set of the Atari ROM into the VRAM as a
 QuickDraw font and compares the glyphs it draws with the ROM), the FIFO with the
-QDE halted, the cursor registers, and the command-done interrupt with the IRQ
-hook. On the emulator: **PASS 65, FAIL 0**. Then two speed lines (the 6502 CPU
+QDE halted, the cursor registers, the command-done interrupt with the IRQ
+hook, and the pictures (`REC_BEGIN` / `REC_END` / `EXEC_LIST`: a drawing is
+recorded, the screen wiped, the list run again from the VRAM, under a clip, and a
+record that does not fit in its limit answers 0). On the emulator: **PASS 77, FAIL 0**. Then two speed lines (the 6502 CPU
 is the bottleneck: the engine takes 57540 clocks, 2.3 ms, to fill the screen and
 5400 clocks, 0.22 ms, for 20 characters) and a scene in the VERAQD window:
 desktop, a window with a title, text, an oval, lines, a round button and an
@@ -519,8 +521,10 @@ test/veraqd/run.sh            # 6 seeds × 3 scenes × 40 commands, all groups
 It assembles the firmware of this repository, checks that it is the one built
 into `src/veraqd_fw.h`, and runs in the engine the random scenes of
 `fpga-vera/qd-0.1/test/qd_test.c` (the same ones the HDL testbench of the whole
-chip plays), comparing VRAM and answers with the C reference of QuickDraw. The
-board repository is changed with `VERAQD_BOARD`.
+chip plays), comparing VRAM and answers with the C reference of QuickDraw. With
+`QD_PIC=1` every scene is also recorded into the VRAM and played from there on a
+fresh engine (`QD_PIC=2`: with limits that a list may not fit in). The board
+repository is changed with `VERAQD_BOARD`.
 
 # Troubleshooting
 

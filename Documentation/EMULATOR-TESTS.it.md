@@ -477,8 +477,11 @@ risposte in ordine, rettangoli (con pattern, clip e `SECT_RECT`), linee, ovali,
 rettangoli arrotondati e penna larga (con `GET_PIXEL` e leggendo la VRAM), il
 testo (copia il set di caratteri della ROM Atari nella VRAM come font QuickDraw
 e confronta i glifi disegnati con la ROM), la FIFO con il QDE fermo, i registri
-del cursore, e l'interrupt di fine comando con l'hook IRQ. Sull'emulatore:
-**PASS 65, FAIL 0**. Poi mostra due righe di velocità (la CPU 6502 è il collo
+del cursore, l'interrupt di fine comando con l'hook IRQ, e le immagini
+(`REC_BEGIN` / `REC_END` / `EXEC_LIST`: si registra un disegno, si cancella lo
+schermo, si riesegue la lista dalla VRAM, anche sotto una clip, e una
+registrazione che non entra nel limite risponde 0). Sull'emulatore:
+**PASS 77, FAIL 0**. Poi mostra due righe di velocità (la CPU 6502 è il collo
 di bottiglia: il motore impiega 57540 clock, 2,3 ms, per riempire lo schermo e
 5400 clock, 0,22 ms, per 20 caratteri) e disegna una scena nella finestra
 VERAQD: desktop, finestra con titolo, testo, ovale, linee, pulsante arrotondato
@@ -522,7 +525,9 @@ Assembla il firmware di questo repository, controlla che sia quello incorporato
 in `src/veraqd_fw.h`, e fa girare nel motore le scene casuali di
 `fpga-vera/qd-0.1/test/qd_test.c` (le stesse che il testbench HDL della scheda
 intera esegue), confrontando VRAM e risposte con il riferimento C di
-QuickDraw. Il repository della scheda si cambia con `VERAQD_BOARD`.
+QuickDraw. Con `QD_PIC=1` ogni scena è anche registrata nella VRAM e rieseguita
+da lì su un motore nuovo (`QD_PIC=2`: con limiti in cui una lista può non
+entrare). Il repository della scheda si cambia con `VERAQD_BOARD`.
 
 # Risoluzione dei problemi
 
