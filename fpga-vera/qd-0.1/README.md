@@ -120,6 +120,20 @@ REC_END    71                   ; risponde con la lunghezza (2 byte): 274; 0 se 
 EXEC_LIST  72 00 FC 01 12 01    ; la stessa finestra, ridisegnata con 6 byte (lista a $1FC00, 274 = $0112 byte)
 ```
 
+### Schermate: OpenGEOS sull'Atari con la VERAQD
+
+Sono le immagini della finestra `VERAQD [A8]` di atari800 (`-veraqd`, XL/XE PAL, il kernel di OpenGEOS con il Window e il Menu Manager e il modello di
+emulazione del motore di questo bitstream: lo stesso `veraqd.c` che esegue il firmware, istruzione per istruzione). **Tutto quello che si vede lo disegna la GPU**:
+la 6502 manda i comandi (`src/qd/qdq6502.s` di OpenGEOS e' l'unico file di disegno dell'Atari) e per ridisegnare le finestre coperte rilancia le immagini registrate.
+Sono prese da OpenGEOS con `tests/app_check.sh atari -` e `atari SYSINFO.APP` / `WIDGETS.APP` (le applicazioni si caricano dalla scheda microSD). Non sono foto di una scheda:
+**la VERAQD non e' ancora stata provata su una scheda reale**.
+
+![Il desktop di OpenGEOS: barra dei menu, finestra Welcome, finestra dei file, icone, cestino](doc/veraqd-opengeos-desktop.png)
+
+![System Information: un'applicazione dalla scheda, con le barre di avanzamento](doc/veraqd-opengeos-sysinfo.png)
+
+![Widgets: pulsanti, caselle, selettori, disegnati con le primitive](doc/veraqd-opengeos-widgets.png)
+
 ## Regola d'oro: l'hardware non cambia
 
 Stesso pinout, stessi 32 registri, stesso quarzo a 25 MHz (il PLL non e' usato), SPI verso la SD invariata, pin
