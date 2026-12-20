@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-20 (nuovo `fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi 4114 LC, 32,6 MHz; niente su scheda).
+Ultimo aggiornamento: 2026-12-20 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi 4114 LC, 32,6 MHz; niente su scheda. Livello 2 fatto in firmware: poligoni, archi, CopyMask, GetFontInfo).
 
 ## Progetti in questo repo
 
@@ -106,7 +106,7 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - RTL: `qde_core.v` (processore a due fasi D/X con predecodifica), `qde_sys.v` (code, I/O, caricamento firmware),
   `mono_video.v` (640x480 1 bpp + cursore 16x16 con maschera), `top.v` (bus come blit-0.1). Blitter, `vram_if`,
   `addr_data`, SPI, I2S a riposo: da blit-0.1 invariati.
-- Firmware `fw/*.s` (2637 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
+- Firmware `fw/*.s` (3442 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
   riferimento C `test/qd_ref.h` (porting del QuickDraw di OpenGEOS).
 - Tutte le funzioni di `OpenGEOS/inc/og_qd.h`: rettangoli, rettangoli arrotondati, ovali, linee (veloci con il
   blitter), penna/pattern/modi, porte salvabili, clip a 8 rettangoli, CopyBits (VRAM o flusso, sovrapposizione),
@@ -114,10 +114,23 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): 4114/5280 LC (77%), 23 EBR, 1 DSP, 32,6 MHz (una semina).
 - `test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]`: tutti PASS (rtl e video sono lenti).
 
-**Non fatto**: archi, poligoni, regioni, CopyMask, ridimensionamento in CopyBits, stili di testo ombra/contorno,
-immagini (restano 1459 parole di programma: archi, poligoni e CopyMask ci stanno, le regioni complete no);
+**Livello 2 (2026-12-20, solo firmware: nessuna modifica dell'RTL, il core non e' stato toccato)**: `fw/qd_poly.s` (poligoni
+0x28-0x2C con riempimento pari-dispari; archi 0x50-0x54 come poligono dei punti dell'ellisse ogni 6 gradi, e un'ellisse intera
+fino a 255x255 passa dal codice degli ovali), `fw/qd_cmask.s` (COPY_MASK 0x24: quattro copie del blitter in strisce del buffer
+da 2 KB), GET_FONT_INFO 0x37 in `qd_text.s`. Riferimento in `test/qd_ref.h` (pixel per pixel, con un algoritmo diverso da quello
+del firmware), generatori in `qd_test.c` (gruppi 128 = poligoni e archi, 256 = CopyMask; il default e' 511). Costo: 805 parole di
+programma (restano 654). Poligoni e archi sono lenti (circa 50 us a riga, 73000 istruzioni per un triangolo alto 150).
+Verifiche del livello 2 (2026-12-20): `qd_test` gruppi 511/255/256/128/32 x 30 semi (4 scene x 80 comandi) uguali al riferimento;
+mutazioni di poligoni, archi e CopyMask rilevate (i mutanti rimasti sono equivalenti: ordine dei punti di uguale ascissa, rettangoli
+vuoti gia' scartati dal clip); RTL a chip intero 8 scene con poligoni, archi e CopyMask uguali al riferimento; `test/run.sh` completo
+passato; `build.sh` invariato (4114 LC 77 %, Fmax 32,56 MHz: l'RTL non e' cambiato, il bitstream porta solo il firmware nuovo).
+
+**Non fatto**: regioni, immagini (liste di comandi in VRAM: servirebbe leggere GETB dalla VRAM, cioe' una modifica di `qde_sys.v`),
+ridimensionamento in CopyBits, stili di testo ombra/contorno/condensato/esteso, SeedFill/CalcMask, AngleFromSlope/PtToAngle;
 sintesi con piu' semi; netlist dopo la sintesi; scheda reale; atari800/VEBRA e `VERA.SYS` per i nuovi registri;
-ottimizzare ovali/rettangoli arrotondati (190 istruzioni a riga).
+percorsi veloci nel firmware per DRAW_CHAR / DRAW_STRING (330 istruzioni a carattere, quasi tutte in COPY_BITS generico),
+per ovali e rettangoli arrotondati (190 istruzioni a riga) e per i poligoni (lati attivi incrementali). Il PLL a 50 MHz e'
+stato discusso e scartato per ora: il design chiude a 32,6 MHz, servirebbe una pipeline piu' profonda in core e blitter.
 
 Comandi:
 
@@ -134,6 +147,11 @@ Trappole di qd-0.1:
 - Il simulatore a livello di istruzione risponde a `IN VERS` con 0x8001 (bit 15 = "niente scrivania"): serve a far
   confrontare VRAM intere casuali. In RTL il bit 15 c'e' solo se si compila con `-DQD_SIM_NODESKTOP`; senza, il
   reset dipinge la scrivania (2,4 ms, BUSY alto) e accende il VGA.
+- Test di COPY_MASK: le maschere vengono scritte nella VRAM del simulatore e del riferimento alla *generazione*, il motore esegue
+  dopo; per questo stanno in 0x16000-0x1AFFF senza sovrapporsi mai (allocatore a salire, e quando finisce non ce ne sono piu') e le
+  sorgenti di COPY_BITS stanno sotto 0x16000. Un errore di questo tipo sembra un bug del firmware: usare `QD_STEP=1`.
+- Poligoni e archi usano la zona delle tabelle degli ovali (0x100-0x1FF) e annullano `IT_OW0/IT_OW1`; i vertici sono al massimo
+  125, gli incroci di una riga al massimo 32 (lo spazio dei pezzi di copia, 0x80-0x9F).
 - ISR bit 3 si alza a ogni "motore a riposo" oltre che con il comando IRQ: azzerarlo (scrivere 1) prima di abilitare IEN bit 3.
 - Il cursore deve stare a un multiplo di 64 byte (maschera a 8 parole dopo i dati: nessun sommatore nel video).
 - `VIDEO_BASE` vale dal quadro dopo; il cursore si legge una riga prima.

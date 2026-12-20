@@ -62,6 +62,16 @@ static void b_text_bold(void)  { int k; p8(0x30); p16(0xC000); p8(1); p8(0x31); 
 static void b_char(void)       { p8(0x30); p16(0xC000); p8(1); p8(0x0A); p16(20); p16(40); p8(0x33); p8('W'); }
 static void b_clip_many(void)  { int k; p8(0x04); p8(8); for (k = 0; k < 8; k++) rect(k * 60, 0, k * 60 + 60, 640); p8(0x11); rect(0, 0, 480, 640); }
 static void b_sect(void)       { p8(0x40); rect(0, 0, 100, 100); rect(50, 50, 150, 150); }
+
+static void pt(int h, int v) { p16(h); p16(v); }
+static void b_tri(void)        { p8(0x29); p8(3); pt(100, 50); pt(250, 200); pt(40, 180); }
+static void b_poly8(void)      { p8(0x29); p8(8); pt(100, 50); pt(200, 80); pt(250, 150); pt(220, 250); pt(150, 300); pt(80, 260); pt(40, 180); pt(50, 100); }
+static void b_poly_frame(void) { p8(0x28); p8(5); pt(100, 50); pt(250, 200); pt(40, 180); pt(100, 50); pt(160, 250); }
+static void b_arc_quarter(void){ p8(0x51); rect(100, 100, 300, 300); p16(0); p16(90); }
+static void b_arc_full(void)   { p8(0x51); rect(100, 100, 300, 300); p16(0); p16(360); }
+static void b_arc_frame(void)  { p8(0x50); rect(100, 100, 300, 300); p16(30); p16(200); }
+static void b_cmask(void)      { p8(0x24); p16(0x8000); p8(0); p16(4); rect(0, 0, 32, 32); p16(0x8100); p8(0); p16(4); rect(0, 0, 32, 32); rect(0, 0, 32, 32); rect(0, 0, 32, 32); rect(100, 100, 132, 132); }
+static void b_finfo(void)      { p8(0x30); p16(0xC000); p8(1); p8(0x37); }
 static void b_nop(void)        { p8(0x00); }
 
 int main(int argc, char **argv)
@@ -96,5 +106,13 @@ int main(int argc, char **argv)
     measure("same, bold", b_text_bold);
     measure("8 clip rectangles + PAINT_RECT 640x480", b_clip_many);
     measure("SECT_RECT", b_sect);
+    measure("PAINT_POLY, triangle about 150 x 150", b_tri);
+    measure("PAINT_POLY, 8 vertices about 210 x 250", b_poly8);
+    measure("FRAME_POLY, 4 lines", b_poly_frame);
+    measure("PAINT_ARC 200 x 200, 90 degrees", b_arc_quarter);
+    measure("PAINT_ARC 200 x 200, whole ellipse", b_arc_full);
+    measure("FRAME_ARC 200 x 200, 200 degrees", b_arc_frame);
+    measure("COPY_MASK 32 x 32", b_cmask);
+    measure("GET_FONT_INFO (with TEXT_FONT)", b_finfo);
     return 0;
 }

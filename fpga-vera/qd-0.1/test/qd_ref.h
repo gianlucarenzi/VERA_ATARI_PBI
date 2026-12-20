@@ -496,4 +496,148 @@ static void qd_draw_char(int ch)
 }
 static void qd_draw_string(const uint8_t *s) { while (*s) qd_draw_char(*s++); }
 
+/* ---- font info (level 2) ---- */
+static void qd_font_info(uint8_t out[4])
+{
+    const Font *f = thePort->txFont;
+    int i, n;
+    out[0] = out[1] = out[2] = out[3] = 0;
+    if (!f) return;
+    out[0] = f->ascent;
+    out[1] = (uint8_t)(f->height - f->ascent);
+    n = f->last - f->first + 1;
+    for (i = 0; i < n; i++) if (f->width[i] > out[2]) out[2] = f->width[i];
+}
+
+/* ---- polygons and arcs (level 2) ----
+ * Polygon fill: the even-odd rule on pixel centres.  On the row y the edge a -> b (a.y < b.y after ordering, a.y <= y < b.y)
+ * crosses at x = a.x + ceil(((2t + 1) dx - dy) / (2 dy)) with t = y - a.y.  The crossings (32 at most, in edge order) are
+ * sorted and the spans between the pairs are painted.  At most QD_PMAX points are kept. */
+#define QD_PMAX 125
+static long long ceil_div(long long a, long long b) { return a >= 0 ? (a + b - 1) / b : -((-a) / b); }
+static void poly_rows(const Point *v, int n, const Pattern *pat, int mode)
+{
+    int e, y, y0, y1, k, nc;
+    long long xs[32];
+    short ymin, ymax;
+    const BitMap *bm = &thePort->bits;
+    if (n > QD_PMAX) n = QD_PMAX;
+    if (n < 1) return;
+    ymin = ymax = v[0].v;
+    for (e = 1; e < n; e++) { if (v[e].v < ymin) ymin = v[e].v; if (v[e].v > ymax) ymax = v[e].v; }
+    y0 = ymin > bm->bounds.top ? ymin : bm->bounds.top;
+    y1 = ymax < bm->bounds.bottom ? ymax : bm->bounds.bottom;
+    for (y = y0; y < y1; y++) {
+        nc = 0;
+        for (e = 0; e < n; e++) {
+            Point a = v[e], b = v[(e + 1) % n], t;
+            long long dx, dy, x;
+            if (a.v == b.v) continue;
+            if (a.v > b.v) { t = a; a = b; b = t; }
+            if (y < a.v || y >= b.v) continue;
+            dx = b.h - a.h; dy = b.v - a.v;
+            x = a.h + ceil_div((2LL * (y - a.v) + 1) * dx - dy, 2 * dy);
+            if (nc < 32) {
+                int j = nc++;
+                while (j > 0 && xs[j - 1] > x) { xs[j] = xs[j - 1]; j--; }
+                xs[j] = x;
+            }
+        }
+        for (k = 0; k + 1 < nc; k += 2)
+            if (xs[k] < xs[k + 1]) {
+                Rect r;
+                qd_set_rect(&r, (short)xs[k], y, (short)xs[k + 1], y + 1);
+                qd_paint_local(&r, pat, mode);
+            }
+    }
+}
+/* op: 0 frame 1 paint 2 erase 3 invert 4 fill */
+static void qd_poly(int op, const Point *v, int n, const Pattern *fill)
+{
+    int i;
+    if (n > QD_PMAX) n = QD_PMAX;
+    switch (op) {
+    case 0:
+        for (i = 0; i + 1 < n; i++) draw_line(v[i].h, v[i].v, v[i + 1].h, v[i + 1].v);
+        break;
+    case 1: if (thePort->pnSize.h > 0 && thePort->pnSize.v > 0) poly_rows(v, n, &thePort->pnPat, thePort->pnMode); break;
+    case 2: poly_rows(v, n, &thePort->bkPat, QD_COPY); break;
+    case 3: poly_rows(v, n, &qd_black, QD_XOR); break;
+    default: poly_rows(v, n, fill, QD_COPY); break;
+    }
+}
+static const short arc_sin[91] = {0,286,572,857,1143,1428,1713,1997,2280,2563,2845,3126,3406,3686,3964,4240,4516,4790,5063,5334,5604,5872,6138,6402,6664,6924,7182,7438,7692,7943,8192,8438,8682,8923,9162,9397,9630,9860,10087,10311,10531,10749,10963,11174,11381,11585,11786,11982,12176,12365,12551,12733,12911,13085,13255,13421,13583,13741,13894,14044,14189,14330,14466,14598,14726,14849,14968,15082,15191,15296,15396,15491,15582,15668,15749,15826,15897,15964,16026,16083,16135,16182,16225,16262,16294,16322,16344,16362,16374,16382,16384};
+/* the point of the ellipse of the rectangle at an angle (0 = up, clockwise), as the pen position / polygon vertex */
+static short arc_cv(int factor, int size, int origin) { return (short)(origin + (int)(((unsigned)size * (unsigned)factor + 16384u) >> 15)); }
+static void arc_factors(int ang, int *fa, int *fb)
+{
+    int q = ang / 90, b = ang % 90, t1 = arc_sin[b], t2 = arc_sin[90 - b];
+    switch (q) {
+    case 0: *fa = 16384 + t1; *fb = 16384 - t2; break;
+    case 1: *fa = 16384 + t2; *fb = 16384 + t1; break;
+    case 2: *fa = 16384 - t1; *fb = 16384 + t2; break;
+    default: *fa = 16384 - t2; *fb = 16384 - t1; break;
+    }
+}
+static void qd_arc(int op, const Rect *r, short start, short arc, const Pattern *fill)
+{
+    Point v[QD_PMAX + 4];
+    int n = 0, w = r->right - r->left, h = r->bottom - r->top, a, a0, ang, rem, fa, fb;
+    short s = start;
+    if (w < 1 || h < 1 || arc == 0) return;
+    a = arc;
+    if (a < 0) { s = (short)(s + a); a = -a; }
+    if (a > 360) a = 360;
+    a0 = ((s % 360) + 360) % 360;
+    if (a == 360 && op < 4 && w < 256 && h < 256) { qd_oval(op, r); return; }
+    if (op == 0) {
+        w -= thePort->pnSize.h; h -= thePort->pnSize.v;
+        if (w < 0) w = 0;
+        if (h < 0) h = 0;
+    } else if (a < 360) {
+        v[n].h = arc_cv(16384, w, r->left); v[n].v = arc_cv(16384, h, r->top); n++;
+    }
+    ang = a0; rem = a;
+    for (;;) {
+        int step;
+        arc_factors(ang, &fa, &fb);
+        v[n].h = arc_cv(fa, w, r->left); v[n].v = arc_cv(fb, h, r->top); n++;
+        if (!rem) break;
+        step = rem < 6 ? rem : 6;
+        ang += step; if (ang >= 360) ang -= 360;
+        rem -= step;
+    }
+    qd_poly(op, v, n, fill);
+}
+
+
+/* ---- CopyMask (level 2) ----
+ * Where the mask is black (1) the pixel of the source replaces the pixel of the port.  The size is dstRect's, srcRect and maskRect give
+ * the top left; a pixel is touched only when it is inside the clip and the bitmap of the port and exists in both the source and the mask.
+ * Both bitmaps are in the VRAM; a width of more than 16384 pixels is not drawn. */
+static int bm_pixel(const BitMap *b, int x, int y)
+{
+    int px = x - b->bounds.left, py = y - b->bounds.top;
+    return (RV[(b->vram + (unsigned long)py * b->rowBytes + (px >> 3)) & (RV_SIZE - 1)] >> (7 - (px & 7))) & 1;
+}
+static int in_bounds(const BitMap *b, int x, int y) { return x >= b->bounds.left && x < b->bounds.right && y >= b->bounds.top && y < b->bounds.bottom; }
+static void qd_copy_mask(const BitMap *src, const BitMap *msk, const Rect *sr, const Rect *mr, const Rect *dr)
+{
+    BitMap *db = &thePort->bits;
+    int x, y, i, c;
+    if (dr->right - dr->left > 16384) return;
+    for (y = dr->top; y < dr->bottom; y++)
+        for (x = dr->left; x < dr->right; x++) {
+            int sx = sr->left + (x - dr->left), sy = sr->top + (y - dr->top), mx = mr->left + (x - dr->left), my = mr->top + (y - dr->top);
+            int px, py;
+            unsigned long a;
+            if (!in_bounds(db, x, y) || !in_bounds(src, sx, sy) || !in_bounds(msk, mx, my)) continue;
+            for (c = i = 0; i < thePort->nclip; i++) if (qd_pt_in_rect(x, y, &thePort->clip[i])) c = 1;
+            if (!c || !bm_pixel(msk, mx, my)) continue;
+            px = x - db->bounds.left; py = y - db->bounds.top;
+            a = (db->vram + (unsigned long)py * db->rowBytes + (px >> 3)) & (RV_SIZE - 1);
+            if (bm_pixel(src, sx, sy)) RV[a] |= 0x80 >> (px & 7); else RV[a] &= ~(0x80 >> (px & 7));
+        }
+}
+
 #endif

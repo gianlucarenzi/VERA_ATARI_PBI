@@ -66,7 +66,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = fw ]; then
     n=${SEEDS:-60}; fails=0; s=1
     while [ $s -le "$n" ]; do
         # every group, then lines, copies and text on their own (they need their own bursts to hit the clip cases)
-        for g in 127 5 16 32; do
+        for g in 511 5 16 32 128 256; do
             "$OUT/qd_test" "$OUT/qd.hex" $s 6 100 $g > "$OUT/fw.log" 2>&1 || { echo "FAIL fw: seed $s groups $g"; head -5 "$OUT/fw.log"; fails=$((fails + 1)); }
         done
         s=$((s + 1))
@@ -93,7 +93,7 @@ fi
 
 if [ "$WHAT" = rtl ]; then
     # shellcheck disable=SC2086
-    sh "$HERE/run_rtl.sh" ${RTL_ARGS:-4 2 40 127}
+    sh "$HERE/run_rtl.sh" ${RTL_ARGS:-4 2 40 511}
 fi
 
 if [ "$WHAT" = video ]; then

@@ -45,12 +45,14 @@ enum { OP_NOP = 0, OP_INIT_PORT, OP_SET_ORIGIN, OP_CLIP_RECT, OP_CLIP_RECTS, OP_
        OP_FRAME_RECT = 0x10, OP_PAINT_RECT, OP_ERASE_RECT, OP_INVERT_RECT, OP_FILL_RECT,
        OP_FRAME_RRECT, OP_PAINT_RRECT, OP_ERASE_RRECT, OP_INVERT_RRECT, OP_FRAME_OVAL, OP_PAINT_OVAL, OP_ERASE_OVAL, OP_INVERT_OVAL,
        OP_LINE_TO, OP_LINE, OP_GET_PIXEL,
-       OP_COPY_BITS = 0x20, OP_COPY_BITS_RAM, OP_SCROLL_RECT, OP_MOVE_RECT,
-       OP_TEXT_FONT = 0x30, OP_TEXT_FACE, OP_TEXT_MODE, OP_DRAW_CHAR, OP_DRAW_STRING, OP_CHAR_WIDTH, OP_STRING_WIDTH,
+       OP_COPY_BITS = 0x20, OP_COPY_BITS_RAM, OP_SCROLL_RECT, OP_MOVE_RECT, OP_COPY_MASK,
+       OP_FRAME_POLY = 0x28, OP_PAINT_POLY, OP_ERASE_POLY, OP_INVERT_POLY, OP_FILL_POLY,
+       OP_TEXT_FONT = 0x30, OP_TEXT_FACE, OP_TEXT_MODE, OP_DRAW_CHAR, OP_DRAW_STRING, OP_CHAR_WIDTH, OP_STRING_WIDTH, OP_FONT_INFO,
+       OP_FRAME_ARC = 0x50, OP_PAINT_ARC, OP_ERASE_ARC, OP_INVERT_ARC, OP_FILL_ARC,
        OP_SECT_RECT = 0x40, OP_UNION_RECT, OP_PT_IN_RECT, OP_EMPTY_RECT, OP_EQUAL_RECT, OP_SUBTRACT_RECT, OP_OFFSET_RECT, OP_INSET_RECT,
        OP_SYNC = 0x7E, OP_ECHO = 0x7F };
 
-enum { G_STATE = 1, G_RECT = 2, G_LINE = 4, G_SHAPE = 8, G_COPY = 16, G_TEXT = 32, G_UTIL = 64 };
+enum { G_STATE = 1, G_RECT = 2, G_LINE = 4, G_SHAPE = 8, G_COPY = 16, G_TEXT = 32, G_UTIL = 64, G_POLY = 128, G_MASK = 256 };
 
 /* ---- the scene ---- */
 static GrafPort port;
@@ -161,7 +163,9 @@ static void c_clip_rects(void)
     qd_clip_rects(list, cnt);
     put8(OP_CLIP_RECTS); put8(cnt);
     for (i = 0; i < cnt; i++) putrect(&list[i]);
-    note("CLIP_RECTS %d\n", cnt);
+    note("CLIP_RECTS %d:", cnt);
+    for (i = 0; i < cnt; i++) note(" [%d %d %d %d]", list[i].top, list[i].left, list[i].bottom, list[i].right);
+    note("\n");
 }
 
 static void c_rect(int kind)
@@ -261,7 +265,7 @@ static void gen_copy(void)
         sb.rowBytes = rb2;
         qd_set_rect(&sb.bounds, l, t, l + w2, t + h2);
         if (ram) { for (i = 0; i < rb2 * h2; i++) ramdata[i] = rr(0, 255); sb.ram = ramdata; }
-        else sb.vram = (rr(0x12000, 0x1B000 - rb2 * h2)) & ~1;
+        else sb.vram = (rr(0x12000, 0x16000 - rb2 * h2)) & ~1;      /* 0x16000 and up: the masks of CopyMask, written at generation time */
         w = rr(1, w2 + 8); h = rr(1, h2 + 8);
         sr.left = rr(l - 8, l + w2); sr.top = rr(t - 8, t + h2); sr.right = sr.left + w; sr.bottom = sr.top + h;
         if (rr(0, 3) == 0) sr = sb.bounds;
@@ -322,8 +326,15 @@ static void c_text_font(void)
 static int have_font(void) { return thePort->txFont != 0; }
 static void gen_text(void)
 {
-    int k = rr(0, 11), i, n;
+    int k = rr(0, 12), i, n;
     uint8_t str[64];
+    if (k == 12) {
+        uint8_t fi[4];
+        qd_font_info(fi);
+        for (i = 0; i < 4; i++) expect[elen++] = fi[i];
+        put8(OP_FONT_INFO); note("FONT_INFO\n");
+        return;
+    }
     if (!have_font() || k == 0) { c_text_font(); if (!have_font()) return; }
     if (k == 1) { int f = rr(0, 7); thePort->txFace = f; put8(OP_TEXT_FACE); put8(f); note("TEXT_FACE %d\n", f); return; }
     if (k == 2) { int m = rr(0, 7); thePort->txMode = m; put8(OP_TEXT_MODE); put8(m); note("TEXT_MODE %d\n", m); return; }
@@ -358,6 +369,114 @@ static void gen_text(void)
         put8(OP_STRING_WIDTH); put8(n); for (i = 0; i < n; i++) put8(str[i]);
         note("STRING_WIDTH %d chars\n", n);
     }
+}
+
+/* ---- polygons and arcs (level 2) ---- */
+static void gen_poly(void)
+{
+    int k = rr(0, 11), op = rr(0, 4), n, i, kind;
+    Point v[160];
+    Pattern pat;
+    if (k == 0) c_pen_size();
+    else if (k == 1) c_pen_pat();
+    else if (k == 2) c_pen_mode();
+    else if (k == 3) c_pen_normal();
+    else if (k == 4) { if (rr(0, 1)) c_clip_rect(); else c_clip_rects(); }
+    else if (k == 5) c_back_pat();
+    rand_pat(&pat);
+    if (rr(0, 2) == 0) {                                      /* an arc */
+        Rect r;
+        short start, arc;
+        static const short arcs[] = {360, -360, 90, 180, -90, -180, 1, 2, 3, 4, 270, 359, 361, 720, -32768, 32767, 45, -45};
+        rand_rect(&r, 1);
+        if (rr(0, 3) == 0) { r.right = r.left + rr(1, 40); r.bottom = r.top + rr(1, 40); }
+        start = rr(0, 6) == 0 ? rr(-32768, 32767) : rr(-720, 720);
+        arc = rr(0, 1) == 0 ? arcs[rr(0, (int)(sizeof arcs / sizeof arcs[0]) - 1)] : rr(-400, 400);
+        if (rr(0, 12) == 0) arc = 0;
+        qd_arc(op, &r, start, arc, &pat);
+        put8(OP_FRAME_ARC + op); putrect(&r); put16(start); put16(arc);
+        if (op == 4) for (i = 0; i < 8; i++) put8(pat.p[i]);
+        note("ARC op %d %d %d %d %d start %d arc %d\n", op, r.top, r.left, r.bottom, r.right, start, arc);
+        return;
+    }
+    kind = rr(0, 7);
+    switch (kind) {
+    case 0: case 1: n = rr(1, 8); for (i = 0; i < n; i++) { v[i].h = rcoord(world.left, world.right, 1); v[i].v = rcoord(world.top, world.bottom, 1); } break;
+    case 2: {                                                  /* small, near a place */
+        short h = rr(world.left, world.right), vv = rr(world.top, world.bottom);
+        n = rr(3, 7);
+        for (i = 0; i < n; i++) { v[i].h = h + rr(-20, 20); v[i].v = vv + rr(-20, 20); }
+        break; }
+    case 3:                                                    /* a grid: horizontal edges, repeated points */
+        n = rr(2, 10);
+        for (i = 0; i < n; i++) { v[i].h = world.left + 6 * rr(0, 14); v[i].v = world.top + 6 * rr(0, 10); }
+        break;
+    case 4: {                                                  /* a star */
+        short h = rr(world.left, world.right), vv = rr(world.top, world.bottom), r = rr(5, 60);
+        static const short sx[5] = {0, 59, -95, 95, -59}, sy[5] = {-100, 81, -31, -31, 81};
+        n = 5;
+        for (i = 0; i < n; i++) { v[i].h = h + sx[i] * r / 100; v[i].v = vv + sy[i] * r / 100; }
+        break; }
+    case 5:                                                    /* many points (more than the table keeps, now and then) */
+        n = rr(0, 4) == 0 ? rr(120, 140) : rr(8, 30);
+        { short h = rr(world.left, world.right), vv = rr(world.top, world.bottom);
+          for (i = 0; i < n; i++) { v[i].h = h + rr(-40, 40); v[i].v = vv + rr(-40, 40); } }
+        break;
+    case 6: {                                                  /* a comb: more crossings in a row than the engine keeps */
+        short h = rr(world.left, world.right - 60), vv = rr(world.top, world.bottom - 30);
+        int teeth = rr(10, 49), w = rr(2, 6);
+        n = 2 * teeth;
+        for (i = 0; i < teeth; i++) { v[2 * i].h = h + i * w; v[2 * i].v = vv; v[2 * i + 1].h = h + i * w + w / 2; v[2 * i + 1].v = vv + rr(6, 30); }
+        break; }
+    default:                                                   /* wild coordinates */
+        n = rr(3, 6);
+        for (i = 0; i < n; i++) { v[i].h = rr(-3000, 3000); v[i].v = rr(-3000, 3000); }
+        break;
+    }
+    qd_poly(op, v, n, &pat);
+    put8(OP_FRAME_POLY + op); put8(n);
+    for (i = 0; i < n; i++) { put16(v[i].h); put16(v[i].v); }
+    if (op == 4) for (i = 0; i < 8; i++) put8(pat.p[i]);
+    note("POLY op %d n %d first %d %d\n", op, n, n ? v[0].h : 0, n ? v[0].v : 0);
+}
+
+/* ---- CopyMask (level 2) ---- */
+static unsigned long mask_top;          /* the masks of a scene that are written at generation time never overlap (the engine runs after all of them) */
+static void gen_cmask(void)
+{
+    int fresh = 0;
+    BitMap sb, mb;
+    Rect sr, mr, dr;
+    int big = rr(0, 3) == 0, rbs = big ? rr(20, 80) : rr(1, 8), hs = big ? rr(20, 100) : rr(1, 40), rbm = rr(0, 1) ? rbs : (big ? rr(20, 80) : rr(1, 8)), hm = rr(0, 1) ? hs : (big ? rr(20, 100) : rr(1, 40));
+    short ls = rr(-60, 60), ts = rr(-60, 60), lm = rr(-60, 60), tm = rr(-60, 60);
+    int ws = rr(rbs * 8 - 7, rbs * 8), wm = rr(rbm * 8 - 7, rbm * 8);
+    if (rr(0, 2) == 0) { lm = ls; tm = ts; }
+    memset(&sb, 0, sizeof sb); memset(&mb, 0, sizeof mb);
+    sb.rowBytes = rbs; mb.rowBytes = rbm;
+    qd_set_rect(&sb.bounds, ls, ts, ls + ws, ts + hs);
+    qd_set_rect(&mb.bounds, lm, tm, lm + wm, tm + hm);
+    sb.vram = rr(0x12000, 0x16000 - rbs * hs) & ~1;
+    if (mask_top + (unsigned long)rbm * hm + 2 <= 0x1B000) { mb.vram = mask_top; mask_top = (mask_top + (unsigned long)rbm * hm + 1) & ~1UL; fresh = 1; }
+    else { mask_top = 0x20000; mb.vram = rr(0x16000, 0x1B000 - rbm * hm) & ~1; }   /* from now on no more fresh masks: a later write must not reach back into this one */
+    if (fresh && rr(0, 1)) {                                   /* the mask: bytes that are mostly solid, so that both kinds of pixel are common */
+        long i;
+        for (i = 0; i < (long)rbm * hm; i++) { uint8_t m = rr(0, 4) == 0 ? rr(0, 255) : rr(0, 1) ? 0xFF : 0x00; vram[mb.vram + i] = ref_vram[mb.vram + i] = m; init_vram[mb.vram + i] = m; }
+    }
+    sr.left = rr(ls - 8, ls + ws); sr.top = rr(ts - 8, ts + hs); sr.right = sr.left + ws; sr.bottom = sr.top + hs;
+    mr.left = rr(lm - 8, lm + wm); mr.top = rr(tm - 8, tm + hm); mr.right = mr.left + wm; mr.bottom = mr.top + hm;
+    if (rr(0, 2) == 0) { sr.left = ls; sr.top = ts; mr.left = lm; mr.top = tm; }
+    dr.left = rr(world.left, world.right); dr.top = rr(world.top, world.bottom);
+    dr.right = dr.left + (rr(0, 3) ? rr(1, ws) : rr(0, 120)); dr.bottom = dr.top + (rr(0, 3) ? rr(1, hs) : rr(0, 90));
+    if (rr(0, 5) == 0) { dr.left = thePort->bits.bounds.left; dr.top = thePort->bits.bounds.top; dr.right = thePort->bits.bounds.right; dr.bottom = thePort->bits.bounds.bottom; }
+    if (rr(0, 3) == 0) { if (rr(0, 2)) c_clip_rects(); else c_clip_rect(); }
+    qd_copy_mask(&sb, &mb, &sr, &mr, &dr);
+    put8(OP_COPY_MASK);
+    put24(sb.vram); put16(rbs); putrect(&sb.bounds);
+    put24(mb.vram); put16(rbm); putrect(&mb.bounds);
+    putrect(&sr); putrect(&mr); putrect(&dr);
+    note("COPY_MASK src %lx %d bounds %d %d %d %d rect %d %d  mask %lx %d bounds %d %d %d %d rect %d %d  dst %d %d %d %d\n", sb.vram, rbs,
+         sb.bounds.top, sb.bounds.left, sb.bounds.bottom, sb.bounds.right, sr.top, sr.left, mb.vram, rbm,
+         mb.bounds.top, mb.bounds.left, mb.bounds.bottom, mb.bounds.right, mr.top, mr.left, dr.top, dr.left, dr.bottom, dr.right);
 }
 static int exh_i;                                 /* QD_EXH: every size of oval, and of round rect with equal corners */
 static void gen_shape(void)
@@ -485,6 +604,8 @@ static void random_command(int groups)
         if (k < 65 && (groups & G_LINE)) { gen_line(); return; }
         if (k < 75 && (groups & G_SHAPE)) { gen_shape(); return; }
         if (k < 85 && (groups & G_COPY)) { gen_copy(); return; }
+        if (k < 90 && (groups & G_POLY)) { gen_poly(); return; }
+        if (k < 93 && (groups & G_MASK)) { gen_cmask(); return; }
         if (k < 95 && (groups & G_TEXT)) { gen_text(); return; }
         if (groups & G_UTIL) { gen_util(); return; }
         if (groups & G_RECT) { c_rect(rr(0, 4)); return; }
@@ -542,6 +663,7 @@ static int run_scene(int groups, int ncmds, const char *dump)
     for (i = 0; i < VRAM_SIZE; i++) vram[i] = ref_vram[i] = (rr(0, 3) == 0) ? rr(0, 255) : (i & 1 ? 0x33 : 0xCC);
     slen = elen = logpos = 0;
     nfonts = 0;
+    mask_top = 0x16000;
     if (!init_vram) init_vram = malloc(RV_SIZE);
     memcpy(init_vram, vram, VRAM_SIZE);
     if (rr(0, 4) == 0) { rb = 80; w = 640; h = 480; base = 0; }
@@ -555,7 +677,50 @@ static int run_scene(int groups, int ncmds, const char *dump)
     world.left = b.left - 20; world.top = b.top - 20; world.right = b.right + 20; world.bottom = b.bottom + 20;
     put8(OP_INIT_PORT); put16(base & 0xFFFF); put8(base >> 16); put16(rb); putrect(&b);
     note("INIT_PORT base %lx rb %d bounds %d %d %d %d\n", base, rb, b.top, b.left, b.bottom, b.right);
-    for (c = 0; c < ncmds; c++) random_command(groups);
+    {
+        int step = getenv("QD_STEP") != 0;
+        static long cpos[4096], lpos[4096];
+        static uint8_t *snap[4096];
+        long from = 0;
+        cpos[0] = slen; lpos[0] = logpos;
+        if (step) snap[0] = malloc(SCRATCH_LO), memcpy(snap[0], ref_vram, SCRATCH_LO);
+        for (c = 0; c < ncmds; c++) {
+            random_command(groups);
+            if (step && c + 1 < 4096) { cpos[c + 1] = slen; lpos[c + 1] = logpos; snap[c + 1] = malloc(SCRATCH_LO); memcpy(snap[c + 1], ref_vram, SCRATCH_LO); }
+        }
+        if (getenv("QD_CHECKSRC")) { long k; for (k = 0x12000; k < 0x1C000; k++) if (vram[k] != ref_vram[k]) { printf("SOURCE AREA differs at %05lx before the run: %02x %02x\n", k, vram[k], ref_vram[k]); break; } }
+        if (step) {                       /* QD_STEP=1: run command by command and name the first one that differs */
+            for (c = 0; c <= ncmds && c < 4095; c++) {
+                long j;
+                qde_push_cmd(&Q, stream + from, cpos[c] - from);
+                from = cpos[c];
+                if (qde_run(&Q, 400000000L) < 0) { printf("firmware did not come back (command %d)\n", c); break; }
+                for (j = 0x12000; j < 0x1C000; j++)
+                    if (vram[j] != ref_vram[j]) {
+                        printf("STEP: after command %d the SOURCE AREA differs at %05lx: engine %02x reference %02x\nlast command: %.*s\n", c, j, vram[j], ref_vram[j],
+                               (int)(lpos[c] - lpos[c > 0 ? c - 1 : 0]), logbuf + lpos[c > 0 ? c - 1 : 0]);
+                        goto fail;
+                    }
+                for (j = 0; j < 0x12000; j++)
+                    if (vram[j] != snap[c][j]) {
+                        if (getenv("QD_DUMPDIR")) {
+                            char path[512]; FILE *f;
+                            snprintf(path, sizeof path, "%s/fail.cmd", getenv("QD_DUMPDIR")); f = fopen(path, "wb"); fwrite(stream, 1, cpos[c], f); fclose(f);
+                            snprintf(path, sizeof path, "%s/fail.vram", getenv("QD_DUMPDIR")); f = fopen(path, "wb"); fwrite(init_vram, 1, VRAM_SIZE, f); fclose(f);
+                            snprintf(path, sizeof path, "%s/fail.pos", getenv("QD_DUMPDIR")); f = fopen(path, "w"); fprintf(f, "%ld %ld\n", cpos[c > 0 ? c - 1 : 0], cpos[c]); fclose(f);
+                        }
+                        { long k, n = 0; for (k = 0x12000; k < 0x1C000 && n < 4; k++) if (vram[k] != ref_vram[k] && 0) { n++; } }
+                        { long k, n = 0; for (k = j; k < 0x12000 && n < 24; k++) if (vram[k] != snap[c][k]) { printf("  diff %05lx engine %02x reference %02x\n", k, vram[k], snap[c][k]); n++; } }
+                        printf("STEP: after command %d the VRAM differs at %05lx: engine %02x reference %02x\nlast command: %.*s\n", c, j, vram[j], snap[c][j],
+                               (int)(lpos[c] - lpos[c > 0 ? c - 1 : 0]), logbuf + lpos[c > 0 ? c - 1 : 0]);
+                        goto fail;
+                    }
+            }
+            { long k, n = 0; for (k = 0x12000; k < 0x1C000 && n < 6; k++) if (vram[k] != ref_vram[k]) { printf("SOURCE AREA differs after the run at %05lx: engine %02x reference %02x\n", k, vram[k], ref_vram[k]); n++; } }
+            printf("STEP: every command matched\n");
+            return 0;
+        }
+    }
     put8(OP_SYNC);
     expect[elen++] = 0x55;
     /* run the firmware */
@@ -571,6 +736,7 @@ static int run_scene(int groups, int ncmds, const char *dump)
         for (i = 0; i < elen && i < Q.res_wr; i++) if (Q.res[i] != expect[i]) { printf("  byte %ld engine %02x reference %02x\n", i, Q.res[i], expect[i]); break; }
         goto fail;
     }
+    if (getenv("QD_INSTRS")) printf("  scene: %ld engine instructions, %ld blits\n", Q.instrs, Q.blits);
     if (getenv("QD_RTL")) export_scene(getenv("QD_RTL"));
     return 0;
 fail:
@@ -609,7 +775,7 @@ static void coverage(const char *lst)
 
 int main(int argc, char **argv)
 {
-    int seed, nsc, ncmds, groups = 0xFF, s;
+    int seed, nsc, ncmds, groups = 0x1FF, s;
     if (argc < 5) { fprintf(stderr, "usage: qd_test fw.hex SEED NSCENES NCMDS [GROUPS] [dump]\n"); return 2; }
     seed = atoi(argv[2]); nsc = atoi(argv[3]); ncmds = atoi(argv[4]);
     if (argc > 5) groups = atoi(argv[5]);

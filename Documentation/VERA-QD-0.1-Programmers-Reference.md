@@ -181,9 +181,46 @@ line mode (one blitter run, whatever its length); any other line is drawn pixel 
 | $21 | COPY_BITS_RAM | rowBytes16, Rect srcBounds, Rect srcRect, Rect dstRect, mode8, then rowBytes x height bytes | the source pixels follow in the stream (2048 bytes at most) |
 | $22 | SCROLL_RECT | Rect, dh16, dv16 | moves the pixels, fills the uncovered area with the background pattern |
 | $23 | MOVE_RECT | Rect, dh16, dv16 | moves the pixels, the uncovered area keeps what it had |
+| $24 | COPY_MASK | src vram lo16, hi8, rowBytes16, Rect srcBounds, mask vram lo16, hi8, rowBytes16, Rect maskBounds, Rect srcRect, Rect maskRect, Rect dstRect | CopyMask: where the mask pixel is black the source pixel replaces the port's pixel; elsewhere the port is untouched. No scaling: the size is dstRect's, srcRect and maskRect give the top left corners. Only pixels that exist in the source **and** the mask are touched. Both bitmaps are in the VRAM; the 2 KB buffer of `COPY_BITS_RAM` is the engine's work area (it works in bands of rows, four blitter copies each) |
 
-`COPY_BITS` is clipped like a drawing command; the source and the destination may be the same bitmap and
+`COPY_BITS` and `COPY_MASK` are clipped like a drawing command; the source and the destination may be the same bitmap and
 overlap, in any direction (the engine picks the order).
+
+### Polygons
+
+`n8`, then `n` points (`h16`, `v16`), and for `FILL_POLY` 8 pattern bytes after the points. Coordinates must stay inside
+-16384 .. 16383. The engine keeps the first 125 points and drops the rest (they are read, not drawn).
+
+| Op | Name | Notes |
+|---|---|---|
+| $28 | FRAME_POLY | the lines p0 -> p1 -> ... -> p(n-1) with the pen (size, pattern, mode); **not closed** (repeat the first point to close it, as QuickDraw's open polygon does); fewer than 2 points draw nothing; the pen location does not change |
+| $29 | PAINT_POLY | filled with the pen pattern and mode (nothing if the pen size is 0) |
+| $2A | ERASE_POLY | background pattern |
+| $2B | INVERT_POLY | XOR with black |
+| $2C | FILL_POLY | the 8 bytes that follow, COPY |
+
+The fill is **even-odd** on pixel centres: a pixel is inside when its centre is inside, the polygon is closed
+implicitly, self-intersections leave holes. On the row `y` an edge from `a` to `b` (`a.y < b.y`, `a.y <= y < b.y`; horizontal
+edges are skipped) crosses at `x = a.x + ceil(((2t+1) dx - dy) / (2 dy))`, `t = y - a.y`; the pixels from the
+first to the second crossing, from the third to the fourth and so on are painted. At most 32 crossings of a row are used.
+
+### Arcs
+
+`Rect`, `start16`, `arc16` (and 8 pattern bytes for `FILL_ARC`). Angles are in degrees, **0 is up and they grow clockwise**
+(as QuickDraw: the angle of the stretched square). The arc runs from `start` by `arc` degrees; a negative `arc` runs
+counter-clockwise; `arc` is clamped to +-360; 0 draws nothing.
+
+| Op | Name | Notes |
+|---|---|---|
+| $50 | FRAME_ARC | the curve alone (no radii) with the pen, which hangs inside the rectangle |
+| $51 | PAINT_ARC | the wedge (the centre and the curve) with the pen pattern and mode |
+| $52 | ERASE_ARC | background pattern |
+| $53 | INVERT_ARC | XOR with black |
+| $54 | FILL_ARC | 8 pattern bytes after the angles |
+
+An arc is drawn as the polygon of the points of the ellipse every 6 degrees (the chord is less than half a pixel off for
+a radius up to 320). **A whole ellipse (`|arc| >= 360`) of at most 255 x 255 pixels, for any command but `FILL_ARC`, is
+exactly the oval of `FRAME_OVAL` / `PAINT_OVAL` / `ERASE_OVAL` / `INVERT_OVAL`.**
 
 ### Text
 
@@ -207,6 +244,7 @@ so one block can be shared by every port.
 | $34 | DRAW_STRING | n8, n chars | |
 | $35 | CHAR_WIDTH | char8 | -> 1 byte |
 | $36 | STRING_WIDTH | n8, n chars | -> 2 bytes (little endian) |
+| $37 | GET_FONT_INFO | | -> 4 bytes: ascent, descent (height - ascent), the widest advance of the font, leading (0); all 0 without a font |
 
 The pen location is the **baseline** origin: the glyph is drawn `ascent` rows above it, and the pen moves right by the
 advance. Bold smears the glyph one pixel to the right and adds one pixel to the advance; italic shifts each row
@@ -289,23 +327,33 @@ whole screen takes 2.3 ms, a 200x100 XOR 0.64 ms, a glyph 13 us). One instructio
 | FRAME_OVAL 200x100 | 41347 | 198 |
 | PAINT_ROUNDRECT 200x100, corners 16 | 14854 | 100 |
 | 8 clip rectangles, PAINT_RECT of the screen | 804 | 8 |
+| COPY_MASK 32x32 | 1879 | 4 |
+| GET_FONT_INFO | about 90 | 0 |
+| FRAME_POLY, 4 lines | 942 | 4 |
+| PAINT_POLY, triangle 150 rows high | 72822 | 149 |
+| PAINT_POLY, 8 vertices, 250 rows high | 141684 | 250 |
+| PAINT_ARC 200x200, 90 degrees | 67293 | 100 |
+| PAINT_ARC 200x200, whole ellipse (= PAINT_OVAL) | 38362 | 200 |
+| FRAME_ARC 200x200, 200 degrees | 9989 | 34 |
 
 So a window can be painted, framed and titled in well under a millisecond; the cost of a command is mostly
-the time the CPU needs to write it.
+the time the CPU needs to write it. Polygons and arcs are the slow ones (about 50 us a row: one division per edge crossing, and
+the loop visits every edge on every row); they are meant for shapes that are not drawn all the time.
 
 ## Loading the program
 
 While the QDE is halted (QD_CTRL bit 0), write the address to FW_ADDR ($11, $12), then the words: low byte to
 $13, high byte to $14 (this stores it and steps the address). `tools/qdasm.py` assembles `fw/qd.s` into
 `src/qd_fw.hex`, which is also what the bitstream starts with. Then write QD_CTRL = 2 (RESTART). The program
-memory holds 4096 words; the supplied firmware uses 2637.
+memory holds 4096 words; the supplied firmware uses 3442.
 
 ## Verification
 
 All of it runs in simulation (Icarus Verilog), `test/run.sh`:
 
-* the firmware against a C port of the OpenGEOS QuickDraw (`test/qd_ref.h`): random scenes, every command,
-  hundreds of seeds, with mutation checks that the test notices a wrong clip, overlap, shift, shape or text;
+* the firmware against a C port of the OpenGEOS QuickDraw (`test/qd_ref.h`; polygons, arcs and CopyMask are specified there pixel by
+  pixel, without the engine's algorithm): random scenes, every command, hundreds of seeds, with mutation checks that the test
+  notices a wrong clip, overlap, shift, shape or text, and a wrong rounding, angle, sort or band in the level 2 commands;
 * the QDE core against its instruction set simulator, random programs in lockstep, with random I/O waits;
 * the whole chip through the bus registers, scene by scene, against the same reference (VRAM and answers);
 * the display against a model in the testbench: every visible pixel of 16 frames (bitmap, cursor at the edges

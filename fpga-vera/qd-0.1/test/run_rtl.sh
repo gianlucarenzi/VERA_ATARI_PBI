@@ -7,7 +7,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SRC="$HERE/../src"
 OUT=${TMPDIR:-/tmp}/qd-rtl.$$
 mkdir -p "$OUT"; trap 'rm -rf "$OUT"' EXIT
-NS=${1:-4}; NSC=${2:-2}; NC=${3:-40}; GR=${4:-127}; JOBS=${5:-$(nproc)}
+NS=${1:-4}; NSC=${2:-2}; NC=${3:-40}; GR=${4:-511}; JOBS=${5:-$(nproc)}
 python3 "$HERE/../tools/qdasm.py" "$HERE/../fw/qd.s" -o "$OUT/qd.hex" > /dev/null
 cp "$OUT/qd.hex" "$OUT/qd_fw.hex"
 cc -O2 -Wall -Wno-unused-function -o "$OUT/qd_test" "$HERE/qd_test.c"

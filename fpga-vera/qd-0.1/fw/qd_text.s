@@ -317,3 +317,33 @@ dc_adv: LDA r0, PNLOC_H
         ADD r0, r2
         STA r0, PNLOC_H
 dc_ret: RET
+
+; GET_FONT_INFO -> ascent, descent, the widest advance, leading (0): four bytes, all 0 without a font
+h_font_info:
+        CLR r1
+        CLR r2
+        CLR r5
+        LDA r0, FONT_OK
+        TST r0, r0
+        BEQ gfi_o
+        LDA r1, FT_A
+        LDA r2, FT_H
+        SUB r2, r1
+        LDA r4, FT_LAST
+        LDA r6, FT_FIRST
+        SUB r4, r6
+        INC r4                      ; n
+        BLE gfi_o
+        LDA r0, FT_WT_L
+        LDA r3, FT_WT_H
+        VSEEK1 r0, r3
+gfi_l:  IN r6, VRD
+        MAXS r5, r6
+        DEC r4
+        BNE gfi_l
+gfi_o:  WR8 r1
+        WR8 r2
+        WR8 r5
+        CLR r0
+        WR8 r0
+        JMP main

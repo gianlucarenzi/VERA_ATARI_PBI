@@ -11,11 +11,11 @@ sprite, palette e compositore, che per un desktop a 1 bpp non servono, e mette a
 [`Documentation/VERA-QD-0.1-Programmers-Reference.md`](../../Documentation/VERA-QD-0.1-Programmers-Reference.md).
 Questo file descrive il progetto: scelte, architettura, area, timing, test, cosa manca.
 
-> **Stato (2026-12-20).** Sorgenti RTL, firmware, assemblatore, modello di riferimento e test sono scritti e
-> passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7: **4114 LC su 5280 (77%), 23 EBR su 30, 1 DSP,
+> **Stato (2026-12-20).** Sorgenti RTL, firmware (livello 1 e 2: anche poligoni, archi, CopyMask, GetFontInfo), assemblatore,
+> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7: **4114 LC su 5280 (77%), 23 EBR su 30, 1 DSP,
 > 4 SPRAM, 32,6 MHz** per un clock di 25 MHz (margine richiesto: 28). **Niente e' ancora girato su una scheda**,
-> ne' e' stata simulata la netlist dopo la sintesi. Le funzioni di "livello 2" (archi, poligoni, regioni,
-> CopyMask, stili di testo) non ci sono ancora: vedi "Cosa copre" e "Cosa manca".
+> ne' e' stata simulata la netlist dopo la sintesi. Del "livello 2" mancano regioni, immagini,
+> ridimensionamento e stili di testo: vedi "Cosa copre" e "Cosa manca".
 
 ## Regola d'oro: l'hardware non cambia
 
@@ -30,7 +30,7 @@ deve stare. Una macchina a stati cablata per ogni funzione fissa l'elenco il gio
 funzione in piu' costa celle che non ci sono (il blitter da solo ne usa 1100). Per questo il motore e' un
 **processore piccolo con il programma in RAM** (EBR di 4096 parole):
 
-* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 2637 parole su 4096), non logica: aggiungerne una non
+* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 3442 parole su 4096), non logica: aggiungerne una non
   costa area e non richiede una nuova sintesi, basta caricare un programma piu' lungo dal bus
   (`$11-$14`) o ricompilare `src/qd_fw.hex`;
 * quello che l'RTL fissa davvero e' poco: le **primitive** (blitter a 1 bpp con 16 ROP, linee, pattern 8x8),
@@ -117,6 +117,8 @@ istruzioni e' la stessa di `src/qde_core.v` e di `test/qde_iss.h` (il simulatore
 | `qd_text.s` | Font, larghezze, DRAW_CHAR / DRAW_STRING con grassetto, corsivo, sottolineato |
 | `qd_shape.s` | Ovali e rettangoli arrotondati (tabelle dei bordi come in OpenGEOS) |
 | `qd_util.s` | SECT, UNION, PT_IN, EMPTY, EQUAL, SUBTRACT, OFFSET, INSET |
+| `qd_poly.s` | Poligoni (scanline pari-dispari) e archi (punti dell'ellisse con tavola del seno) |
+| `qd_cmask.s` | COPY_MASK |
 | `qd_sys.s` | Cursore, colori, base video, abilitazione, IRQ, versione |
 
 ## Cosa copre
@@ -136,16 +138,23 @@ QuickDraw di OpenGEOS. Rispetto al QuickDraw del Macintosh:
 | GetPixel | fatto |
 | Testo: TextFont, TextFace (grassetto, corsivo, sottolineato), TextMode, DrawChar, DrawString, CharWidth, StringWidth | fatto |
 | Cursore: forma, posizione, visibilita' (in hardware) | fatto |
-| Archi (FrameArc ... FillArc), AngleFromSlope, PtToAngle | **non fatto** |
-| Poligoni (OpenPoly ... PaintPoly, OffsetPoly) | **non fatto** |
+| Archi: Frame / Paint / Erase / Invert / FillArc | fatto (livello 2): poligono dei punti dell'ellisse ogni 6 gradi; un'ellisse intera fino a 255 x 255 e' esattamente l'ovale. AngleFromSlope, PtToAngle: **non fatto** |
+| Poligoni: Frame / Paint / Erase / Invert / FillPoly | fatto (livello 2): fino a 125 vertici, riempimento pari-dispari, passato nel flusso (non c'e' OpenPoly / OffsetPoly: il poligono lo costruisce chi scrive il comando) |
 | Regioni (OpenRgn, UnionRgn, PaintRgn, PtInRgn ...) | **non fatto** (la lista di 8 rettangoli di clip le sostituisce, come in OpenGEOS) |
-| CopyMask, ridimensionamento in CopyBits, SeedFill, CalcMask | **non fatto** |
-| Stili di testo ombra, contorno, condensato, esteso; TextSize in scala; GetFontInfo; TextBox | **non fatto** (GetFontInfo e' una lettura del blocco font) |
+| CopyMask | fatto (livello 2): quattro copie del blitter in strisce del buffer da 2 KB |
+| Ridimensionamento in CopyBits, SeedFill, CalcMask | **non fatto** |
+| GetFontInfo | fatto (livello 2): ascent, descent, larghezza massima, leading 0 |
+| Stili di testo ombra, contorno, condensato, esteso; TextSize in scala; TextBox | **non fatto** |
 | Immagini (OpenPicture, DrawPicture) | **non fatto** |
 
-Rimangono 1459 parole di memoria programmi. Archi e poligoni si fanno con le stesse tabelle di bordo degli
-ovali e con `paint_local` (stime: poligoni 400-600 parole, archi 300-400, CopyMask 150); le regioni complete
-non ci stanno nella memoria programmi attuale insieme al resto.
+Il firmware occupa 3442 parole su 4096: ne rimangono 654. Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
+tavola del seno; CopyMask 235; GetFontInfo 25). Le regioni complete (liste di scanline con unione, intersezione,
+differenza) non ci stanno insieme al resto; stili di testo, immagini (liste di comandi in VRAM) e ridimensionamento ci starebbero
+in parte (le immagini richiedono una piccola modifica dell'RTL per leggere i comandi dalla VRAM).
+
+I poligoni e gli archi sono lenti rispetto al resto (circa 50 us a riga: una divisione per ogni attraversamento, e il ciclo visita
+tutti i lati a ogni riga): un triangolo alto 150 righe costa 73000 istruzioni, circa 7 ms. Un'ellisse intera passa dal codice degli
+ovali (38000 istruzioni per 200x200).
 
 ## Area e timing
 
@@ -180,6 +189,12 @@ la toolchain FPGA):
 | `rtl` | **il chip intero** (`top.v`) contro lo stesso riferimento, passando dai registri del bus: il testbench scrive i byte come la CPU e legge le risposte; confronto della VRAM. Lento (minuti) |
 | `video` | ogni pixel visibile di 16 frame (bitmap, cursore ai bordi e fuori, colori, cambio di base) contro un modello nel testbench, larghezza dei sincronismi, impulso di vblank. Lento (circa 10 minuti) |
 
+Aiuti per cercare un errore in `qd_test` (variabili d'ambiente): `QD_STEP=1` esegue un comando alla volta e dice il primo dopo il
+quale la VRAM del motore differisce da quella del riferimento; `QD_DUMPDIR=dir` salva allora flusso e VRAM iniziale (`fail.cmd`,
+`fail.vram`, `fail.pos`); `QD_CHECKSRC=1` controlla che le aree sorgente siano uguali prima di eseguire; `QD_COV=listato` stampa le
+righe del firmware che non sono mai girate. Le maschere di COPY_MASK scritte alla generazione stanno in 0x16000-0x1AFFF e non si
+sovrappongono mai (il motore esegue dopo che l'intera scena e' stata generata); le sorgenti di COPY_BITS stanno sotto 0x16000.
+
 Non fatto: simulazione della netlist dopo la sintesi, prova su scheda. `test/qd_bench.c` stampa il costo in
 istruzioni dei comandi comuni sul simulatore.
 
@@ -198,9 +213,11 @@ chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (28 MHz).
 
 1. Provare su scheda (e in atari800 / VEBRA: l'emulatore va esteso con questi registri; `VERA.SYS` va riscritto).
 2. Sintesi con piu' semi per avere il minimo di Fmax; simulazione della netlist.
-3. Il livello 2: archi, poligoni, CopyMask, stili di testo (vedi la tabella sopra).
+3. Il resto del livello 2: regioni, immagini, ridimensionamento in CopyBits, stili di testo (vedi la tabella sopra).
 4. Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano circa 190 istruzioni per riga perche' ogni
    riga passa da `paint_local`; unire righe uguali consecutive e un percorso corto per il clip singolo li
-   porterebbe a un terzo.
+   porterebbe a un terzo. Lo stesso per DRAW_CHAR / DRAW_STRING (circa 330 istruzioni a carattere, quasi tutte nel
+   percorso generico di COPY_BITS: un percorso corto per il clip singolo le porterebbe a 60-80) e per i poligoni (lati attivi
+   con passo incrementale invece di una divisione per attraversamento).
 5. Il registro `$1A` e' riservato; i registri cursore diretti (`$15-$19`) non hanno un comando equivalente per
    la forma (solo `CURSOR_SHAPE`).
