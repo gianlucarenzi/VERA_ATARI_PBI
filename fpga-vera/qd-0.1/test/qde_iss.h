@@ -21,6 +21,8 @@ typedef struct {
     uint8_t res[1 << 16];                 /* results the engine has put */
     long res_rd, res_wr;
     long va; int vinc;                    /* VRAM unit */
+    long sa, sn;                          /* the stream: while sn > 0 GETB/GETC read the VRAM at sa (qde_sys.v) */
+    long ra, rn, rlim; int rec, rov;      /* the record: the bytes taken from the FIFO are also written at ra while rec, at most rlim; rov: one did not fit */
     int bidx;                             /* blitter window index */
     int irq;                              /* ISR bit 3 raised */
     int cur[8];                           /* CURX CURY CURP CURC COL0 COL1 */
@@ -65,6 +67,7 @@ static void qde_reset(qde_t *q)      /* registers, data memory and I/O state; th
     q->sp = q->z = q->n = q->c = q->v = 0;
     q->cmd_rd = q->cmd_wr = q->res_rd = q->res_wr = 0;
     q->va = 0; q->vinc = 0; q->bidx = 0; q->irq = 0;
+    q->sa = q->sn = q->ra = q->rn = q->rlim = 0; q->rec = q->rov = 0;
     memset(q->cur, 0, sizeof q->cur);
     q->scan = 0; q->instrs = 0; q->blits = 0; q->dir_bad = 0; q->stalled = 0;
 }
@@ -185,11 +188,25 @@ static int qde_step(qde_t *q)
         if (!out) {
             switch (port) {
             case 0: case 1: {
-                int x = qde_pop_cmd(q), y = 0;
+                int x, y = 0;
+                if (q->sn > 0) {                          /* from the VRAM (a list) */
+                    x = vram[q->sa++ & (VRAM_SIZE - 1)]; if (q->sn > 0) q->sn--;
+                    if (wide) { y = vram[q->sa++ & (VRAM_SIZE - 1)]; if (q->sn > 0) q->sn--; }
+                    res = x | y << 8; wr = 1; break;
+                }
+                x = qde_pop_cmd(q);
                 if (x < 0) { q->stalled = 1; return 1; }
                 if (wide) {
                     if (q->cmd_rd >= q->cmd_wr) { q->cmd_rd--; q->stalled = 1; return 1; }
                     y = qde_pop_cmd(q);
+                }
+                if (q->rec) {                             /* the record */
+                    if (q->rn >= q->rlim) { q->rec = 0; q->rov = 1; }
+                    else { vram[q->ra++ & (VRAM_SIZE - 1)] = x; q->rn = (q->rn + 1) & 0xFFFF; }
+                }
+                if (q->rec && wide) {
+                    if (q->rn >= q->rlim) { q->rec = 0; q->rov = 1; }
+                    else { vram[q->ra++ & (VRAM_SIZE - 1)] = y; q->rn = (q->rn + 1) & 0xFFFF; }
                 }
                 res = x | y << 8; wr = 1; break;
             }
@@ -198,6 +215,7 @@ static int qde_step(qde_t *q)
             case 4: res = 0; wr = 1; break;                     /* the model blitter is never busy */
             case 5: res = q->scan; wr = 1; break;
             case 6: res = 0x8001; wr = 1; break;               /* bit 15: no power-on desktop (the test compares whole VRAMs) */
+            case 7: res = q->rov ? 1 : (q->rn & 0xFFFF); wr = 1; break;
             default: res = 0; wr = 1; break;
             }
         } else {
@@ -219,6 +237,12 @@ static int qde_step(qde_t *q)
                 model_exec(&bb); q->blits++;
             } break;
             case 7: q->irq = 1; break;
+            case 16: q->sa = (q->sa & 0x10000) | (a & 0xFFFF); break;
+            case 17: q->sa = (q->sa & 0xFFFF) | (long)(a & 1) << 16; break;
+            case 18: q->sn = a & 0xFFFF; break;
+            case 19: q->ra = (q->ra & 0x10000) | (a & 0xFFFF); q->rn = 0; q->rov = 0; break;
+            case 20: q->ra = (q->ra & 0xFFFF) | (long)(a & 1) << 16; q->rec = (a >> 1) & 1; break;
+            case 21: q->rlim = a & 0xFFFF; break;
             case 8: case 9: case 10: case 11: case 12: case 13: case 14: case 15: q->cur[port - 8] = a; break;
             default: break;
             }

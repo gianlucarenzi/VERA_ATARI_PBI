@@ -12,9 +12,10 @@ sprite, palette e compositore, che per un desktop a 1 bpp non servono, e mette a
 Questo file descrive il progetto: scelte, architettura, area, timing, test, cosa manca.
 
 > **Stato (2026-12-20).** Sorgenti RTL, firmware (livello 1 e 2: anche poligoni, archi, CopyMask, GetFontInfo), assemblatore,
-> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7: **4114 LC su 5280 (77%), 23 EBR su 30, 1 DSP,
-> 4 SPRAM, 32,6 MHz** per un clock di 25 MHz (margine richiesto: 28). **Niente e' ancora girato su una scheda**,
-> ne' e' stata simulata la netlist dopo la sintesi. Del "livello 2" mancano regioni, immagini,
+> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini (2026-12-20): 4427 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
+> 4 SPRAM, 26,7-26,9 MHz** per un clock di 25 MHz: **sotto il margine richiesto (28), `build.sh` non scrive il bitstream** (3 semi provati: 0, 1, 2;
+> prima delle immagini 4114 LC e 32,6 MHz: vedi "Area e timing"). **Niente e' ancora girato su una scheda**,
+> ne' e' stata simulata la netlist dopo la sintesi. Del "livello 2" mancano regioni,
 > ridimensionamento e stili di testo: vedi "Cosa copre" e "Cosa manca".
 
 ## Regola d'oro: l'hardware non cambia
@@ -30,7 +31,7 @@ deve stare. Una macchina a stati cablata per ogni funzione fissa l'elenco il gio
 funzione in piu' costa celle che non ci sono (il blitter da solo ne usa 1100). Per questo il motore e' un
 **processore piccolo con il programma in RAM** (EBR di 4096 parole):
 
-* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 3602 parole su 4096), non logica: aggiungerne una non
+* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 3628 parole su 4096), non logica: aggiungerne una non
   costa area e non richiede una nuova sintesi, basta caricare un programma piu' lungo dal bus
   (`$11-$14`) o ricompilare `src/qd_fw.hex`;
 * quello che l'RTL fissa davvero e' poco: le **primitive** (blitter a 1 bpp con 16 ROP, linee, pattern 8x8),
@@ -145,12 +146,23 @@ QuickDraw di OpenGEOS. Rispetto al QuickDraw del Macintosh:
 | Ridimensionamento in CopyBits, SeedFill, CalcMask | **non fatto** |
 | GetFontInfo | fatto (livello 2): ascent, descent, larghezza massima, leading 0 |
 | Stili di testo ombra, contorno, condensato, esteso; TextSize in scala; TextBox | **non fatto** |
-| Immagini (OpenPicture, DrawPicture) | **non fatto** |
+| Immagini (OpenPicture, ClosePicture, DrawPicture) | fatto (2026-12-20): `REC_BEGIN` / `REC_END` scrivono nella VRAM i comandi che il motore prende dal FIFO (e li esegue), `EXEC_LIST` li riesegue leggendoli dalla VRAM. **Senza traslazione ne' scala** (la lista disegna dove e' stata registrata); un `EXEC_LIST` dentro una lista e' un salto |
 
-Il firmware occupa 3602 parole su 4096: ne rimangono 494. Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
+Il firmware occupa 3628 parole su 4096: ne rimangono 468 (le immagini sono costate 26 parole, e un po' di RTL). Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
 tavola del seno; CopyMask 235; GetFontInfo 25). Le regioni complete (liste di scanline con unione, intersezione,
-differenza) non ci stanno insieme al resto; stili di testo, immagini (liste di comandi in VRAM) e ridimensionamento ci starebbero
-in parte (le immagini richiedono una piccola modifica dell'RTL per leggere i comandi dalla VRAM).
+differenza) non ci stanno insieme al resto; stili di testo e ridimensionamento ci starebbero in parte.
+
+**Immagini (2026-12-20).** Una misura di OpenGEOS sull'Atari (`tests/wmbench`, 16 ripetizioni, profilo per indirizzo nell'emulatore) ha
+mostrato che il motore lavora solo il 5,9 % del tempo mentre un desktop viene ridisegnato: il limite e' la 6502 che riscrive ogni volta gli
+stessi comandi (49 % del tempo nello strato che li manda, 24 % nel Window Manager, 18 % nel runtime del C sotto le callback). Quello che
+solo il motore puo' fare e' **rieseguire un disegno gia' fatto senza che la CPU lo rimandi**: `REC_BEGIN addr, max` (da qui in poi ogni byte
+del flusso che il motore prende dal FIFO viene scritto anche nella VRAM da `addr`, al piu' `max` byte; i comandi sono eseguiti come sempre), `REC_END` (risponde
+con i byte scritti, o 0 se la registrazione non e' entrata in `max`: allora si ferma senza scrivere oltre il limite) e `EXEC_LIST addr, len` (i prossimi `len` byte del flusso si leggono dalla VRAM a `addr` invece che dal FIFO). Il
+lavoro e' dell'RTL (`qde_sys.v`: l'indirizzo e il contatore del flusso `sa`/`sn`, quelli della registrazione `ra`/`rn`/`rec`, sei porte
+OUT 16-21 e una IN 7; `GETB` e `GETC` guardano `sn`) e il firmware si limita a impostarli (26 parole). Non cambia nulla per la CPU: stessi 32
+registri, stesso pinout. Un comando letto dalla VRAM costa al motore 4-6 clock in piu' per byte (un `PAINT_RECT` da 9 byte circa 2 us), `REC_BEGIN` +
+`REC_END` 29 istruzioni, `EXEC_LIST` 16. La funzione si riconosce da `GET_VERSION` bit 8. Regole e limiti nel riferimento del
+programmatore ("Pictures").
 
 I poligoni e gli archi sono lenti rispetto al resto (circa 50 us a riga: una divisione per ogni attraversamento, e il ciclo visita
 tutti i lati a ogni riga): un triangolo alto 150 righe costa 73000 istruzioni, circa 7 ms. Un'ellisse intera passa dal codice degli
@@ -162,11 +174,17 @@ Yosys 0.52 + nextpnr 0.7 (Debian 13), `./build.sh`:
 
 | | blit-0.1 | qd-0.1 |
 |---|---:|---:|
-| Celle logiche | 5142 (97%) | **4114 (77%)** |
+| Celle logiche | 5142 (97%) | **4427 (83%)** (4114 prima delle immagini) |
 | EBR | 17 | 23 (memoria programmi 16, registri 2, dati 2, stack 1, code 2) |
 | DSP | 0 | 1 (il moltiplicatore) |
 | SPRAM | 4 | 4 (la VRAM) |
-| Fmax | 31,8 MHz | **32,6 MHz** (una sola semina: non e' stata fatta la media su 24 come per blit-0.1) |
+| Fmax | 31,8 MHz | **26,7-26,9 MHz** con le immagini (semi 0, 1, 2); 32,6 MHz prima (una sola semina: non e' stata fatta la media su 24 come per blit-0.1) |
+
+**Le immagini (2026-12-20) costano 313 LC e circa 6 MHz**: il percorso critico e' quello del bus verso la finestra del blitter
+(`access_addr`, a monte del multiplexer `halt_r`), che con l'83% di celle usate non si piazza piu' vicino; l'RTL delle immagini non e' sul percorso
+critico, ma e' la sua area a peggiorarlo. **Da fare prima di una prova su scheda**: recuperare il margine di 28 MHz (togliere area dall'unita'
+delle immagini: per esempio un contatore all'indietro dello spazio che resta al posto di `rn` e del comparatore, la lunghezza calcolata dal
+firmware da `ra`; oppure registrare il confronto; poi ripetere i semi).
 
 La versione a un solo clock per istruzione (decodifica, lettura dei registri, addizionatore, multiplexer del
 risultato e flag in 40 ns) chiudeva a 14 MHz e usava 5400 celle; il percorso a due fasi con predecodifica ha
@@ -213,7 +231,7 @@ chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (28 MHz).
 
 1. Provare su scheda (e in atari800 / VEBRA: l'emulatore va esteso con questi registri; `VERA.SYS` va riscritto).
 2. Sintesi con piu' semi per avere il minimo di Fmax; simulazione della netlist.
-3. Il resto del livello 2: regioni, immagini, ridimensionamento in CopyBits, stili di testo (vedi la tabella sopra).
+3. Il resto del livello 2: regioni, ridimensionamento in CopyBits, stili di testo, traslazione delle immagini (vedi la tabella sopra).
 4. Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano circa 190 istruzioni per riga perche' ogni
    riga passa da `paint_local`; unire righe uguali consecutive e un percorso corto per il clip singolo li
    porterebbe a un terzo. Lo stesso per i poligoni (lati attivi con passo incrementale invece di una divisione per

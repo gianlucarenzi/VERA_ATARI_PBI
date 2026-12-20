@@ -10,6 +10,7 @@
 .include "qd_poly.s"
 .include "qd_cmask.s"
 .include "qd_sys.s"
+.include "qd_pic.s"
 
 ; the opcode table: 128 entries, an unknown opcode is ignored
 optab:
@@ -31,5 +32,5 @@ optab:
         .word main, main, main, main, main, main, main, main              ; 58-5F
         .word main, main, main, main, main, main, main, main              ; 60-67
         .word h_cursor_pos, h_cursor_shape, h_cursor_show, h_video_colors, h_video_base, h_video_enable, h_irq, h_get_version   ; 68-6F
-        .word main, main, main, main, main, main, main, main              ; 70-77
+        .word h_rec_begin, h_rec_end, h_exec_list, main, main, main, main, main   ; 70-77
         .word main, main, main, main, main, main, h_sync,    h_echo       ; 78-7F

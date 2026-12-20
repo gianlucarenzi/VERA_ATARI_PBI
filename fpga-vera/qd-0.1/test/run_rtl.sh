@@ -1,7 +1,7 @@
 #!/bin/sh
 # The whole chip (src/top.v) against the reference model of QuickDraw (test/qd_ref.h), through the bus
 # registers: random scenes of qd_test are played by tb_qd_top.v and the VRAM and the answers compared.
-# Usage: test/run_rtl.sh [NSEEDS] [NSCENES] [NCMDS] [GROUPS] [JOBS]
+# Usage: [QD_PIC=1] test/run_rtl.sh [NSEEDS] [NSCENES] [NCMDS] [GROUPS] [JOBS]
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC="$HERE/../src"
@@ -18,7 +18,8 @@ s=1; : > "$OUT/jobs"
 while [ $s -le $NS ]; do
     mkdir -p "$OUT/s$s"
     QD_RTL="$OUT/s$s" "$OUT/qd_test" "$OUT/qd.hex" $s $NSC $NC $GR > /dev/null
-    k=0; while [ $k -lt $NSC ]; do echo "$OUT/s$s $k" >> "$OUT/jobs"; k=$((k + 1)); done
+    NJS=$(ls "$OUT/s$s"/*.len | wc -l)     # QD_PIC: a scene is recorded and then run again from the VRAM: two scenes of the testbench (one when the list did not fit)
+    k=0; while [ $k -lt $NJS ]; do echo "$OUT/s$s $k" >> "$OUT/jobs"; k=$((k + 1)); done
     s=$((s + 1))
 done
 cd "$OUT"

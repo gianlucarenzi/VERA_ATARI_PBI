@@ -73,6 +73,8 @@ static void b_arc_frame(void)  { p8(0x50); rect(100, 100, 300, 300); p16(30); p1
 static void b_cmask(void)      { p8(0x24); p16(0x8000); p8(0); p16(4); rect(0, 0, 32, 32); p16(0x8100); p8(0); p16(4); rect(0, 0, 32, 32); rect(0, 0, 32, 32); rect(0, 0, 32, 32); rect(100, 100, 132, 132); }
 static void b_finfo(void)      { p8(0x30); p16(0xC000); p8(1); p8(0x37); }
 static void b_nop(void)        { p8(0x00); }
+static void b_rec(void)        { p8(0x70); p16(0xFC00); p8(1); p16(1024); p8(0x11); rect(100, 100, 116, 116); p8(0x71); }
+static void b_exec(void)       { b_rec(); p8(0x72); p16(0xFC00); p8(1); p16(9); }
 
 int main(int argc, char **argv)
 {
@@ -85,6 +87,8 @@ int main(int argc, char **argv)
     printf("(INIT_PORT + CLIP_RECT: %ld instructions)\n\n", base_i);
     printf("| command                                          | instrs | blits |\n|---|---:|---:|\n");
     measure("NOP", b_nop);
+    measure("REC_BEGIN, PAINT_RECT 16x16, REC_END", b_rec);
+    measure("the same and EXEC_LIST of the PAINT_RECT", b_exec);
     measure("PAINT_RECT 16x16", b_rect_small);
     measure("PAINT_RECT 640x480", b_rect_big);
     measure("FRAME_RECT 300x200", b_frame);

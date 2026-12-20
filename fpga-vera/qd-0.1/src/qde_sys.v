@@ -235,6 +235,17 @@ module qde_sys #(parameter NODESK = 0) (
     //////////////////////////////////////////////////////////////////////////
     reg [16:0] va;
     reg  [1:0] vinc;
+    // The stream and the record (pictures): while sn is not zero the engine takes the next byte of the command stream
+    // (GETB, GETC) from the VRAM at sa, not from the FIFO, and counts it down; while rec is set every byte it takes
+    // from the FIFO is also written to the VRAM at ra and counted in rn.  The firmware sets them with OUT 16-20 (REC_BEGIN,
+    // REC_END, EXEC_LIST).  They use their own address, never the engine's va.  rlim is how many bytes the record may write
+    // (REC_END's own opcode included): at the byte that would be one more the record stops and rov is set.
+    reg [16:0] sa, ra;
+    reg [15:0] sn, rn, rlim;
+    reg        rov;                  // the record reached its limit: bytes were lost (REC_END then answers 0)
+    reg        rec, s2, rmore;
+    reg  [7:0] rdat;
+    wire       streaming = (sn != 16'd0);
     reg        vu_req, vu_wr;
     reg [16:0] vu_addr;
     reg  [7:0] vu_data;
@@ -265,7 +276,8 @@ module qde_sys #(parameter NODESK = 0) (
     // The I/O unit
     //////////////////////////////////////////////////////////////////////////
     localparam S_IDLE = 4'd0, S_G0 = 4'd1, S_G1 = 4'd2, S_G2 = 4'd3, S_P2 = 4'd4, S_B2 = 4'd5,
-               S_BW = 4'd6, S_VW = 4'd7, S_ACK = 4'd8, S_G3 = 4'd9;
+               S_BW = 4'd6, S_VW = 4'd7, S_ACK = 4'd8, S_G3 = 4'd9,
+               S_SR = 4'd10, S_SQ = 4'd11, S_RA = 4'd12, S_RB = 4'd13;
     reg  [3:0] st;
     reg  [7:0] lo_r;
     reg  [3:0] wcnt;
@@ -277,7 +289,7 @@ module qde_sys #(parameter NODESK = 0) (
     wire       blt_free = !blt_busy && !eb_wr;
 
     // idle: the engine waits for the first byte of a command, nothing else is going on
-    wire       idle = req && st == S_IDLE && p_getb && io_port == 6'd1 && cmd_empty && blt_free && !vu_req;
+    wire       idle = req && st == S_IDLE && p_getb && io_port == 6'd1 && cmd_empty && !streaming && blt_free && !vu_req;
 
     assign io_ack = (st == S_ACK);
 
@@ -290,12 +302,19 @@ module qde_sys #(parameter NODESK = 0) (
         if (rst || restart) begin
             st     <= S_IDLE;
             vu_req <= 1'b0;
+            sn     <= 16'd0;
+            rec    <= 1'b0;
+            s2     <= 1'b0;
         end else begin
             case (st)
             S_IDLE: if (req) begin
                 if (is_in) begin
                     case (io_port)
-                    6'd0, 6'd1: if (!cmd_empty) st <= S_G0;
+                    6'd0, 6'd1: if (streaming) begin
+                                    if (blt_free) begin
+                                        vu_req <= 1'b1; vu_wr <= 1'b0; vu_addr <= sa; s2 <= 1'b0; st <= S_SR;
+                                    end
+                                end else if (!cmd_empty) st <= S_G0;
                     6'd2: begin rd_r <= {6'b0, cmd_cnt}; st <= S_ACK; end
                     6'd3: if (blt_free) begin
                               vu_req <= 1'b1; vu_wr <= 1'b0; vu_addr <= va; st <= S_VW;
@@ -303,6 +322,7 @@ module qde_sys #(parameter NODESK = 0) (
                     6'd4: begin rd_r <= {8'b0, blt_status}; st <= S_ACK; end
                     6'd5: begin rd_r <= {7'b0, scanline}; st <= S_ACK; end
                     6'd6: begin rd_r <= {(NODESK != 0), 14'b0, 1'b1}; st <= S_ACK; end
+                    6'd7: begin rd_r <= rov ? 16'd1 : rn; st <= S_ACK; end
                     default: begin rd_r <= 16'd0; st <= S_ACK; end
                     endcase
                 end else begin
@@ -332,6 +352,12 @@ module qde_sys #(parameter NODESK = 0) (
                               if (io_wdata[0]) begin st <= S_BW; wcnt <= 4'd0; end else st <= S_ACK;
                           end
                     6'd7: begin irq_out <= 1'b1; st <= S_ACK; end
+                    6'd16: begin sa[15:0] <= io_wdata; st <= S_ACK; end
+                    6'd17: begin sa[16] <= io_wdata[0]; st <= S_ACK; end
+                    6'd18: begin sn <= io_wdata; st <= S_ACK; end
+                    6'd19: begin ra[15:0] <= io_wdata; rn <= 16'd0; rov <= 1'b0; st <= S_ACK; end
+                    6'd20: begin ra[16] <= io_wdata[0]; rec <= io_wdata[1]; st <= S_ACK; end
+                    6'd21: begin rlim <= io_wdata; st <= S_ACK; end
                     6'd8:  begin cur_x   <= io_wdata[10:0]; st <= S_ACK; end
                     6'd9:  begin cur_y   <= io_wdata[10:0]; st <= S_ACK; end
                     6'd10: begin cur_ptr <= io_wdata[14:0]; st <= S_ACK; end
@@ -350,7 +376,10 @@ module qde_sys #(parameter NODESK = 0) (
                 lo_r    <= cmd_q;
                 rd_r    <= {8'b0, cmd_q};
                 cmd_pop <= 1'b1;
-                st      <= io_wide ? S_G1 : S_ACK;
+                rdat    <= cmd_q;
+                rmore   <= io_wide;
+                if (rec && rn >= rlim) begin rec <= 1'b0; rov <= 1'b1; st <= io_wide ? S_G1 : S_ACK; end
+                else st <= rec ? S_RA : (io_wide ? S_G1 : S_ACK);
             end
             // the pop of the first byte is under way in G1 and cmd_rd changes at its end: look at the
             // FIFO one clock later (G3); cmd_q then follows the new cmd_rd in the clock after (G2)
@@ -359,7 +388,10 @@ module qde_sys #(parameter NODESK = 0) (
             S_G2: begin
                 rd_r    <= {cmd_q, lo_r};
                 cmd_pop <= 1'b1;
-                st      <= S_ACK;
+                rdat    <= cmd_q;
+                rmore   <= 1'b0;
+                if (rec && rn >= rlim) begin rec <= 1'b0; rov <= 1'b1; st <= S_ACK; end
+                else st <= rec ? S_RA : S_ACK;
             end
             S_P2: if (!res_full) begin
                 res_push <= 1'b1; res_pdata <= io_wdata[15:8]; st <= S_ACK;
@@ -380,6 +412,34 @@ module qde_sys #(parameter NODESK = 0) (
                 va     <= va_next;
                 st     <= S_ACK;
             end
+            // a byte of the stream from the VRAM (the second one of a wide read after S_SQ)
+            S_SR: if (vr_ack) begin
+                vu_req <= 1'b0;
+                sa     <= sa + 17'd1;
+                if (sn != 16'd0) sn <= sn - 16'd1;
+                if (s2) begin
+                    rd_r <= {vrd_byte, lo_r};
+                    s2   <= 1'b0;
+                    st   <= S_ACK;
+                end else begin
+                    lo_r <= vrd_byte;
+                    rd_r <= {8'b0, vrd_byte};
+                    if (io_wide) begin s2 <= 1'b1; st <= S_SQ; end else st <= S_ACK;
+                end
+            end
+            S_SQ: if (blt_free) begin
+                vu_req <= 1'b1; vu_wr <= 1'b0; vu_addr <= sa; st <= S_SR;
+            end
+            // a byte taken from the FIFO is also written to the VRAM (the record)
+            S_RA: if (blt_free) begin
+                vu_req <= 1'b1; vu_wr <= 1'b1; vu_addr <= ra; vu_data <= rdat; st <= S_RB;
+            end
+            S_RB: if (vr_ack) begin
+                vu_req <= 1'b0;
+                ra     <= ra + 17'd1;
+                rn     <= rn + 16'd1;
+                st     <= rmore ? S_G1 : S_ACK;
+            end
             S_ACK: st <= S_IDLE;
             default: st <= S_IDLE;
             endcase
@@ -388,6 +448,7 @@ module qde_sys #(parameter NODESK = 0) (
             cur_en <= 1'b0; cur_x <= 11'd0; cur_y <= 11'd0; cur_ptr <= 15'd0;
             col0 <= 12'hFFF; col1 <= 12'h000; fb_base <= 15'd0; vctl <= 2'b00;
             va <= 17'd0; vinc <= 2'd0;
+            sa <= 17'd0; sn <= 16'd0; ra <= 17'd0; rn <= 16'd0; rec <= 1'b0; s2 <= 1'b0; rmore <= 1'b0; rdat <= 8'd0; rlim <= 16'd0; rov <= 1'b0;
         end else begin
             // the CPU's direct registers
             if (do_write && access_addr == 5'h15) cur_en <= write_data[0];

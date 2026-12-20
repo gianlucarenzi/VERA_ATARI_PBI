@@ -45,6 +45,9 @@ module tb_qd_sys;
         if (got !== want) begin $display("FAIL %0s: %0d (%0h), expected %0d (%0h)", what, got, got, want, want); errs = errs + 1; end
     end endtask
     task cmd(input [7:0] b); begin bwr(5'h0D, b); end endtask
+    task cmd16(input [15:0] w); begin bwr(5'h0D, w[7:0]); bwr(5'h0D, w[15:8]); end endtask
+    task rect(input [15:0] t, input [15:0] l, input [15:0] b, input [15:0] r); begin cmd16(t); cmd16(l); cmd16(b); cmd16(r); end endtask
+    task getpix(input [15:0] h, input [15:0] vv); begin cmd(8'h1F); cmd16(h); cmd16(vv); end endtask
     task wait_idle;
         integer t;
         begin
@@ -69,17 +72,75 @@ module tb_qd_sys;
         brd(5'h0F, v); expect8("QD_FREE", v, 255);
         brd(5'h10, v); expect8("QD_RCOUNT", v, 0);
 
-        // SYNC -> 55, ECHO 9C -> 9C, GET_VERSION -> 8001 (the simulation build has no desktop)
+        // SYNC -> 55, ECHO 9C -> 9C, GET_VERSION -> 8101 (the simulation build has no desktop, bit 8: pictures)
         cmd(8'h7E); wait_idle; brd(5'h10, v); expect8("RCOUNT after SYNC", v, 1);
         brd(5'h0E, st); expect8("status with an answer", st[5], 1);
         brd(5'h0D, v); expect8("SYNC answer", v, 8'h55);
         brd(5'h10, v); expect8("RCOUNT drained", v, 0);
         cmd(8'h7F); cmd(8'h9C); wait_idle; brd(5'h0D, v); expect8("ECHO answer", v, 8'h9C);
         cmd(8'h6F); wait_idle; brd(5'h10, v); expect8("RCOUNT after GET_VERSION", v, 2);
-        brd(5'h0D, v); expect8("version low", v, 8'h01); brd(5'h0D, v); expect8("version high", v, 8'h80);
+        brd(5'h0D, v); expect8("version low", v, 8'h01); brd(5'h0D, v); expect8("version high", v, 8'h81);
         // CLEAR_RESULT
         cmd(8'h7E); cmd(8'h7E); cmd(8'h7E); wait_idle; brd(5'h10, v); expect8("three answers", v, 3);
         bwr(5'h0E, 8'h04); brd(5'h10, v); expect8("after CLEAR_RESULT", v, 0);
+
+        // pictures: REC_BEGIN / REC_END write the commands to the VRAM, EXEC_LIST runs them again from there
+        cmd(8'h01); cmd16(16'h0000); cmd(8'h01); cmd16(16'h0004); rect(0, 0, 32, 32);       // INIT_PORT $10000, 4 bytes a row, 32 x 32
+        cmd(8'h12); rect(0, 0, 32, 32);                                                     // ERASE_RECT: all white
+        cmd(8'h70); cmd16(16'hFC00); cmd(8'h01); cmd16(16'd1024);                            // REC_BEGIN $1FC00, room for 1024 bytes
+        cmd(8'h11); rect(2, 2, 6, 6);                                                       // PAINT_RECT (9 bytes)
+        cmd(8'h13); rect(10, 10, 14, 20);                                                   // INVERT_RECT (9)
+        getpix(3, 3);                                                                       // GET_PIXEL (5) -> 1
+        cmd(8'h71);                                                                         // REC_END -> 23
+        wait_idle;
+        brd(5'h10, v); expect8("RCOUNT after the record", v, 3);
+        brd(5'h0D, v); expect8("pixel while recording", v, 1);
+        brd(5'h0D, v); expect8("REC_END length low", v, 23); brd(5'h0D, v); expect8("REC_END length high", v, 0);
+        expectn("rec is off", dut.qde_sys.rec, 0); expectn("rn", dut.qde_sys.rn, 24);
+        cmd(8'h12); rect(0, 0, 32, 32); getpix(3, 3); getpix(12, 12); wait_idle;            // wipe: both pixels white
+        brd(5'h0D, v); expect8("pixel (3,3) after the wipe", v, 0); brd(5'h0D, v); expect8("pixel (12,12) after the wipe", v, 0);
+        cmd(8'h72); cmd16(16'hFC00); cmd(8'h01); cmd16(23);                                 // EXEC_LIST
+        getpix(3, 3); getpix(12, 12); getpix(30, 30); wait_idle;
+        brd(5'h10, v); expect8("RCOUNT after EXEC_LIST", v, 4);
+        brd(5'h0D, v); expect8("pixel read by the list", v, 1);
+        brd(5'h0D, v); expect8("pixel (3,3) from the list", v, 1);
+        brd(5'h0D, v); expect8("pixel (12,12) from the list", v, 1);
+        brd(5'h0D, v); expect8("pixel (30,30) untouched", v, 0);
+        expectn("the stream is used up", dut.qde_sys.sn, 0);
+        // a record that does not fit: REC_END answers 0 and the VRAM past the limit is left alone
+        cmd(8'h12); rect(0, 0, 32, 32);
+        cmd(8'h70); cmd16(16'hFE00); cmd(8'h01); cmd16(16'd10);                             // REC_BEGIN $1FE00, room for 10 bytes
+        cmd(8'h11); rect(2, 2, 6, 6);                                                       // PAINT_RECT (9 bytes) and the REC_END opcode: 10, they fit
+        cmd(8'h13); rect(10, 10, 14, 20);                                                   // INVERT_RECT: 9 bytes more: does not fit
+        getpix(3, 3);
+        cmd(8'h71); wait_idle;
+        brd(5'h10, v); expect8("RCOUNT after the overflow", v, 3);
+        brd(5'h0D, v); expect8("the pixel (the commands were executed all the same)", v, 1);
+        brd(5'h0D, v); expect8("overflow: REC_END answers 0", v, 0); brd(5'h0D, v); expect8("overflow: high byte", v, 0);
+        expectn("overflow: the record is off", dut.qde_sys.rec, 0); expectn("overflow: rov", dut.qde_sys.rov, 1);
+        cmd(8'h70); cmd16(16'hFE00); cmd(8'h01); cmd16(16'd10);                             // a second record, that fits: rov is cleared
+        cmd(8'h11); rect(2, 2, 6, 6); cmd(8'h71); wait_idle;
+        brd(5'h10, v); expect8("RCOUNT after a record that fits", v, 2);
+        brd(5'h0D, v); expect8("a record of 9 bytes in room for 10", v, 9); brd(5'h0D, v); expect8("high byte", v, 0);
+        expectn("rov cleared", dut.qde_sys.rov, 0);
+        cmd(8'h72); cmd16(16'hFE00); cmd(8'h01); cmd16(0); wait_idle;                       // EXEC_LIST of 0 bytes: nothing
+        expectn("EXEC_LIST of nothing", dut.qde_sys.sn, 0);
+
+        // a list that jumps to another list: EXEC_LIST inside a list replaces the rest of it
+        cmd(8'h12); rect(0, 0, 32, 32);
+        cmd(8'h70); cmd16(16'hFD00); cmd(8'h01); cmd16(16'd256);                             // REC_BEGIN $1FD00, room for 256
+        cmd(8'h72); cmd16(16'hFC00); cmd(8'h01); cmd16(23);                                 // EXEC_LIST: runs now, from the FIFO (its 6 bytes are recorded, the 23 of the list are not)
+        cmd(8'h71); wait_idle;
+        brd(5'h10, v); expect8("RCOUNT with the nested record", v, 3);
+        brd(5'h0D, v); expect8("nested: the pixel the first list reads", v, 1);
+        brd(5'h0D, v); expect8("nested: length low", v, 6); brd(5'h0D, v); expect8("nested: length high", v, 0);
+        cmd(8'h12); rect(0, 0, 32, 32);
+        cmd(8'h72); cmd16(16'hFD00); cmd(8'h01); cmd16(6);                                  // the list of 6 bytes jumps to the first list
+        getpix(3, 3); getpix(12, 12); wait_idle;
+        brd(5'h10, v); expect8("RCOUNT after the jump", v, 3);
+        brd(5'h0D, v); expect8("jump: the pixel the list reads", v, 1);
+        brd(5'h0D, v); expect8("jump: pixel (3,3)", v, 1); brd(5'h0D, v); expect8("jump: pixel (12,12)", v, 1);
+        expectn("jump: the stream is used up", dut.qde_sys.sn, 0);
 
         // cursor commands
         cmd(8'h68); cmd(8'h2C); cmd(8'h01); cmd(8'hF9); cmd(8'hFF); wait_idle;       // CURSOR_POS 300, -7
@@ -136,7 +197,7 @@ module tb_qd_sys;
         wait_idle; brd(5'h0F, v); expect8("QD_FREE drained", v, 255);
         cmd(8'h7E); wait_idle; brd(5'h0D, v); expect8("SYNC after 512 NOPs", v, 8'h55);
 
-        if (errs == 0) $display("PASS qd_sys: discovery, FIFOs, system commands, cursor registers, halt, loader");
+        if (errs == 0) $display("PASS qd_sys: discovery, FIFOs, system commands, pictures, cursor registers, halt, loader");
         else $display("FAIL qd_sys: %0d errors", errs);
         $finish;
     end

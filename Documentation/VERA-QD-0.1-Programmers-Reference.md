@@ -12,8 +12,8 @@ while it goes on.
 
 > **Status.** Verified in simulation only (RTL of the whole chip against a C reference of QuickDraw, the
 > display against a model, the processor against its instruction set simulator). **It has not been tried on a
-> real board yet.** Synthesis (Yosys 0.52 + nextpnr 0.7): 4114 of 5280 logic cells (77%), 23 of 30 block
-> RAMs, 1 DSP, 4 of 4 SPRAM, 32.6 MHz for a 25.0 MHz clock. See [Verification](#verification).
+> real board yet.** Synthesis (Yosys 0.52 + nextpnr 0.7), with the pictures: 4427 of 5280 logic cells (83%), 23 of 30 block
+> RAMs, 1 DSP, 4 of 4 SPRAM, 26.7-26.9 MHz for a 25.0 MHz clock (3 seeds; the 28 MHz margin the project asks for is not met yet, see the README, "Area e timing"). See [Verification](#verification).
 
 * VGA output 640x480@60 Hz, **1 bit per pixel** (the bitmap is 38400 bytes, 80 per row), two colours chosen
   from 4096, and a **16x16 cursor** with a mask whose shape the software can change.
@@ -279,7 +279,7 @@ port.
 | $6C | VIDEO_BASE | vram lo16, hi8 | the displayed bitmap (a multiple of 4): page flipping; takes effect at the next frame |
 | $6D | VIDEO_ENABLE | on8 | 1: VGA on; 0: off (the same as DC_VIDEO) |
 | $6E | IRQ | | raises ISR bit 3 |
-| $6F | GET_VERSION | | -> 2 bytes; bit 15 is set only in the simulation build without desktop |
+| $6F | GET_VERSION | | -> 2 bytes: the interface version in the low byte (1); **bit 8: pictures** (REC_BEGIN, REC_END, EXEC_LIST); bit 15 is set only in the simulation build without desktop |
 | $7E | SYNC | | -> $55 |
 | $7F | ECHO | b8 | -> b8 |
 
@@ -287,6 +287,34 @@ The cursor is drawn over the bitmap: where the **mask** bit is 1 the pixel is th
 the mask is 0 and the data is 1 the pixel under the cursor is inverted; where both are 0 the cursor is
 transparent. The cursor registers $15-$19 do the same as `CURSOR_POS` and `CURSOR_SHOW` but at once, without going
 through the queue: use them for the mouse so that it never waits for a drawing.
+
+### Pictures: record a drawing once, run it again from the VRAM
+
+A drawing the CPU repeats (the frame of a window, its contents, an icon, a menu) can be written to the VRAM by the engine while it is drawn, and later
+run again by one command that is a few bytes long, whatever the size of the drawing. The CPU does not write the commands again.
+
+| Op | Name | Parameters | Notes |
+|---|---|---|---|
+| $70 | REC_BEGIN | vram lo16, hi8, max16 | from the next command on, every byte of the command stream is **also** written to the VRAM from this address, at most `max` bytes; the commands run as usual (the picture is drawn while it is recorded) |
+| $71 | REC_END | | stops the record; -> 2 bytes: how many bytes were written (REC_END itself not counted), or **0 when the record did not fit** in `max` |
+| $72 | EXEC_LIST | vram lo16, hi8, len16 | the next `len` bytes of the command stream are read from the VRAM from this address instead of the FIFO: the commands in them run as if the CPU had sent them; then the FIFO again |
+
+* A list is the bytes of whole commands, exactly as they were sent (the opcode, its parameters, the data a command carries, such as the pixels of
+  `COPY_BITS_RAM`). It lives anywhere in the VRAM that is not the bitmap, a font, the engine's scratch ($1F800, 1 KB) or its copy buffer
+  ($1F000, 2 KB): for example the end of the 128 KB, $1FC00-$1FFFF. A list is at most 65535 bytes.
+* **The list runs on the port as it is when `EXEC_LIST` arrives**: the pen, pattern, mode, font, face, origin and clip are the caller's, and a list
+  may change them (they stay changed when it ends). A list that must not depend on that begins with the commands that set what it needs; a list
+  that is drawn under a clip (the visible part of a window) leaves the clip alone: **do not record `CLIP_RECT(S)`** into it.
+* The answers a command gives (`GET_PIXEL`, `CHAR_WIDTH`, ...) are given each time the list runs.
+* `EXEC_LIST` inside a list is a **jump**: the rest of the outer list is dropped. Lists do not nest or return. `REC_BEGIN` inside a list is not
+  recorded and does nothing useful (the record sees only what comes from the FIFO).
+* A list that stops in the middle of a command (a `len` that is too short) leaves the engine waiting for the rest in the FIFO: write whole commands.
+* **The limit.** `max` counts the bytes of the record including the opcode of `REC_END`, so a list of up to `max - 1` bytes fits. At the first byte that would be
+  the `max + 1`th the record stops (nothing past the limit is written, so a runaway record cannot overwrite a font or the bitmap) and `REC_END` answers 0 instead of
+  the length: the drawing was done all the same, the list is incomplete and must not be run. The next `REC_BEGIN` starts clean. Give `max` the room that is there.
+* The record uses the VRAM, so the blitter is waited for before each byte (about 4-6 clocks a byte more for the engine; the CPU does not notice).
+  Reading from the VRAM costs the engine the same per byte: a list of `PAINT_RECT` runs about 2 us a rectangle slower than the same commands from
+  the FIFO, but the CPU is free: it needs about 100 cycles for the one command instead of the hundreds it needs to write the list.
 
 ### Opcodes that do nothing
 
@@ -329,6 +357,8 @@ whole screen takes 2.3 ms, a 200x100 XOR 0.64 ms, a glyph 13 us). One instructio
 | 8 clip rectangles, PAINT_RECT of the screen | 804 | 8 |
 | COPY_MASK 32x32 | 1750 | 4 |
 | GET_FONT_INFO | about 90 | 0 |
+| REC_BEGIN + REC_END (around one command) | 29 | 0 |
+| EXEC_LIST (the commands it runs not counted) | 16 | 0 |
 | FRAME_POLY, 4 lines | 942 | 4 |
 | PAINT_POLY, triangle 150 rows high | 72822 | 149 |
 | PAINT_POLY, 8 vertices, 250 rows high | 141684 | 250 |
@@ -350,7 +380,7 @@ the loop visits every edge on every row); they are meant for shapes that are not
 While the QDE is halted (QD_CTRL bit 0), write the address to FW_ADDR ($11, $12), then the words: low byte to
 $13, high byte to $14 (this stores it and steps the address). `tools/qdasm.py` assembles `fw/qd.s` into
 `src/qd_fw.hex`, which is also what the bitstream starts with. Then write QD_CTRL = 2 (RESTART). The program
-memory holds 4096 words; the supplied firmware uses 3602.
+memory holds 4096 words; the supplied firmware uses 3628.
 
 ## Verification
 
@@ -360,7 +390,9 @@ All of it runs in simulation (Icarus Verilog), `test/run.sh`:
   pixel, without the engine's algorithm): random scenes, every command, hundreds of seeds, with mutation checks that the test
   notices a wrong clip, overlap, shift, shape or text, and a wrong rounding, angle, sort or band in the level 2 commands;
 * the QDE core against its instruction set simulator, random programs in lockstep, with random I/O waits;
-* the whole chip through the bus registers, scene by scene, against the same reference (VRAM and answers);
+* the whole chip through the bus registers, scene by scene, against the same reference (VRAM and answers); with `QD_PIC=1` every scene is recorded
+  (`REC_BEGIN` .. `REC_END`: the same picture as the reference, the list equal to the bytes sent) and then run again from the VRAM on a fresh engine (`EXEC_LIST`:
+  the same picture again), in the instruction set simulator and in the RTL;
 * the display against a model in the testbench: every visible pixel of 16 frames (bitmap, cursor at the edges
   and partly outside, colours, page flip), the sync widths, the vblank pulse;
 * the power-on desktop, the discovery, the FIFOs and their counters, the system commands, halt / restart and

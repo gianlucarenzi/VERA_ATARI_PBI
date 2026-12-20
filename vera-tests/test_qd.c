@@ -82,6 +82,9 @@
 #define OP_CURSOR_SHOW 0x6A
 #define OP_IRQ         0x6E
 #define OP_VERSION     0x6F
+#define OP_REC_BEGIN   0x70
+#define OP_REC_END     0x71
+#define OP_EXEC_LIST   0x72
 #define OP_SYNC        0x7E
 #define OP_ECHO        0x7F
 
@@ -262,7 +265,7 @@ static void t_engine(void)
     c_begin(OP_VERSION); c_send();
     a = qd_get();
     b = qd_get();
-    check("GET_VERSION = $0001", a == 1 && b == 0, (unsigned int)a, 1);
+    check("GET_VERSION = $0101 (interface 1, pictures)", a == 1 && b == 1, (unsigned int)a, 1);
     c_begin(OP_ECHO); c8(1); c_send();      /* the answers come in order, even a burst */
     c_begin(OP_ECHO); c8(2); c_send();
     c_begin(OP_ECHO); c8(3); c_send();
@@ -627,6 +630,63 @@ static void bounce(void)
     cgetc();
 }
 
+/* pictures: REC_BEGIN .. REC_END write the commands to the VRAM as the engine takes them, EXEC_LIST runs them again from there */
+#define PIC_AT 0xFC00u          /* $1FC00: the last kilobyte of the engine's area (the high bit goes in the next byte) */
+
+static void t_pictures(void)
+{
+    int a, b, len;
+
+    section("[10] pictures");
+    qd_wait();
+    init_port();
+    rect_cmd(OP_ERASE_RECT, 0, 0, SCR_H, SCR_W);
+    c_begin(OP_REC_BEGIN); c16((int)PIC_AT); c8(1); c16(1024); c_send();           /* room for 1024 bytes */
+    rect_cmd(OP_PAINT_RECT, 10, 10, 30, 50);                                   /* 9 bytes */
+    rect_cmd(OP_INVERT_RECT, 20, 20, 40, 60);                                  /* 9 bytes */
+    c_begin(OP_GET_PIXEL); c16(15); c16(15); c_send();                         /* 5 bytes: the pixel is answered while recording */
+    c_begin(OP_REC_END); c_send();
+    a = qd_get();
+    check("the pixel while recording", a == 1, (unsigned int)a, 1);
+    a = qd_get(); b = qd_get();
+    len = a | (b << 8);
+    check("REC_END: 23 bytes recorded", len == 23, (unsigned int)len, 23);
+    qd_wait();
+    check("picture is on the screen as drawn", get_pixel(15, 15) == 1 && get_pixel(25, 25) == 0 && get_pixel(55, 35) == 1 && get_pixel(5, 5) == 0, 0, 0);
+    rect_cmd(OP_ERASE_RECT, 0, 0, SCR_H, SCR_W);
+    check("wiped", get_pixel(15, 15) == 0 && get_pixel(55, 35) == 0, 0, 0);
+    c_begin(OP_EXEC_LIST); c16((int)PIC_AT); c8(1); c16(len); c_send();
+    a = qd_get();
+    check("EXEC_LIST: the pixel the list reads", a == 1, (unsigned int)a, 1);
+    check("EXEC_LIST: the picture again", get_pixel(15, 15) == 1 && get_pixel(25, 25) == 0 && get_pixel(55, 35) == 1 && get_pixel(5, 5) == 0, 0, 0);
+    check("EXEC_LIST: nothing outside it", rows_are(0, 10, 0, ROWB, 0) && rows_are(41, 480, 0, ROWB, 0), 0, 0);
+    /* a list under a clip: the clip is the caller's, the list draws only inside it */
+    rect_cmd(OP_ERASE_RECT, 0, 0, SCR_H, SCR_W);
+    rect_cmd(OP_CLIP_RECT, 12, 12, 24, 24);
+    c_begin(OP_EXEC_LIST); c16((int)PIC_AT); c8(1); c16(len); c_send();
+    qd_get();
+    rect_cmd(OP_CLIP_RECT, 0, 0, SCR_H, SCR_W);
+    check("EXEC_LIST under a clip", get_pixel(15, 15) == 1 && get_pixel(11, 15) == 0 && get_pixel(55, 35) == 0 && get_pixel(25, 25) == 0, 0, 0);
+    /* a record that does not fit: what is sent is drawn all the same, REC_END answers 0 (the list is not complete), and the next record starts clean */
+    rect_cmd(OP_ERASE_RECT, 0, 0, SCR_H, SCR_W);
+    c_begin(OP_REC_BEGIN); c16((int)PIC_AT); c8(1); c16(18); c_send();             /* room for 18: two rectangles are 18 and the REC_END opcode is the 19th */
+    rect_cmd(OP_PAINT_RECT, 10, 10, 30, 50);
+    rect_cmd(OP_PAINT_RECT, 60, 60, 80, 90);
+    c_begin(OP_REC_END); c_send();
+    a = qd_get(); b = qd_get();
+    check("REC_END of a record that did not fit: 0", (a | (b << 8)) == 0, (unsigned int)(a | (b << 8)), 0);
+    qd_wait();
+    check("what was sent was drawn all the same", get_pixel(15, 15) == 1 && get_pixel(70, 70) == 1, 0, 0);
+    c_begin(OP_REC_BEGIN); c16((int)PIC_AT); c8(1); c16(10); c_send();             /* the same room, one rectangle: it fits (9 and the REC_END opcode) */
+    rect_cmd(OP_PAINT_RECT, 10, 10, 30, 50);
+    c_begin(OP_REC_END); c_send();
+    a = qd_get(); b = qd_get();
+    check("REC_END of a record that fits, after one that did not: 9", (a | (b << 8)) == 9, (unsigned int)(a | (b << 8)), 9);
+    qd_wait();
+    check("no answer left", QD_RCNT == 0, QD_RCNT, 0);
+    printf("ok\n");
+}
+
 int main(void)
 {
     vera_ident_t id;
@@ -648,6 +708,7 @@ int main(void)
     t_fifo();
     t_cursor();
     t_irq();
+    t_pictures();
     bench();
 
     printf("\nPASS %u, FAIL %u\n", g_pass, g_fail);

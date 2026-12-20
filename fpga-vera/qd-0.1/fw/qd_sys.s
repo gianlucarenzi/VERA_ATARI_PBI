@@ -49,8 +49,11 @@ h_video_enable:
 h_irq:  OUT IRQ, r0
         JMP main
 
-; GET_VERSION -> 16 bit
+; GET_VERSION -> 16 bit: the interface version in the low byte, bit 15 the simulation build, bit 8 the pictures (REC_BEGIN, REC_END, EXEC_LIST)
 h_get_version:
         IN r0, VERS
+        LDI r1, #1
+        SWAP r1                      ; $0100
+        OR r0, r1
         WR16 r0
         JMP main

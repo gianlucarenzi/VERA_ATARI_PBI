@@ -44,9 +44,10 @@ INV = {0: 15, 1: 2, 2: 1, 3: 4, 4: 3, 5: 6, 6: 5, 7: 8, 8: 7, 9: 10, 10: 9, 11: 
 PM_WORDS = 4096
 
 # I/O ports (names usable in IN/OUT)
-PORTS_IN = {"GETB": 0, "GETC": 1, "FCNT": 2, "VRD": 3, "BSTAT": 4, "SCAN": 5, "VERS": 6}
+PORTS_IN = {"GETB": 0, "GETC": 1, "FCNT": 2, "VRD": 3, "BSTAT": 4, "SCAN": 5, "VERS": 6, "RLEN": 7}
 PORTS_OUT = {"PUTB": 0, "VAL": 1, "VAH": 2, "VWR": 3, "BIDX": 4, "BDAT": 5, "BGO": 6, "IRQ": 7,
-             "CURX": 8, "CURY": 9, "CURP": 10, "CURC": 11, "COL0": 12, "COL1": 13, "VCTL": 14, "FBASE": 15}
+             "CURX": 8, "CURY": 9, "CURP": 10, "CURC": 11, "COL0": 12, "COL1": 13, "VCTL": 14, "FBASE": 15,
+             "SADR": 16, "SHI": 17, "SLEN": 18, "RADR": 19, "RCTL": 20, "RLIM": 21}
 
 
 class AsmError(Exception):

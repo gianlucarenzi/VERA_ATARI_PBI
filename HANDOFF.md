@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-20 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi 4114 LC, 32,6 MHz; niente su scheda. Livello 2 fatto in firmware: poligoni, archi, CopyMask, GetFontInfo).
+Ultimo aggiornamento: 2026-12-20 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi con le immagini 4427 LC, 26,7-26,9 MHz (margine di 28 MHz NON raggiunto: da recuperare prima della scheda; senza immagini 4114 LC, 32,6 MHz); niente su scheda. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800 e TESTQD).
 
 ## Progetti in questo repo
 
@@ -106,12 +106,12 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazi
 - RTL: `qde_core.v` (processore a due fasi D/X con predecodifica), `qde_sys.v` (code, I/O, caricamento firmware),
   `mono_video.v` (640x480 1 bpp + cursore 16x16 con maschera), `top.v` (bus come blit-0.1). Blitter, `vram_if`,
   `addr_data`, SPI, I2S a riposo: da blit-0.1 invariati.
-- Firmware `fw/*.s` (3602 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
+- Firmware `fw/*.s` (3628 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
   riferimento C `test/qd_ref.h` (porting del QuickDraw di OpenGEOS).
 - Tutte le funzioni di `OpenGEOS/inc/og_qd.h`: rettangoli, rettangoli arrotondati, ovali, linee (veloci con il
   blitter), penna/pattern/modi, porte salvabili, clip a 8 rettangoli, CopyBits (VRAM o flusso, sovrapposizione),
   ScrollRect/MoveRect, testo (grassetto, corsivo, sottolineato), utility sui rettangoli, cursore, colori, base video.
-- Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): 4114/5280 LC (77%), 23 EBR, 1 DSP, 32,6 MHz (una semina).
+- Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): con le immagini 4427/5280 LC (83%), 23 EBR, 1 DSP, 26,7-26,9 MHz (semi 0, 1, 2: **sotto il margine di 28**, `build.sh` non scrive il bitstream); prima delle immagini 4114 LC (77%), 32,6 MHz.
 - `test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]`: tutti PASS (rtl e video sono lenti).
 
 **Livello 2 (2026-12-20, solo firmware: nessuna modifica dell'RTL, il core non e' stato toccato)**: `fw/qd_poly.s` (poligoni
@@ -124,6 +124,19 @@ Verifiche del livello 2 (2026-12-20): `qd_test` gruppi 511/255/256/128/32 x 30 s
 mutazioni di poligoni, archi e CopyMask rilevate (i mutanti rimasti sono equivalenti: ordine dei punti di uguale ascissa, rettangoli
 vuoti gia' scartati dal clip); RTL a chip intero 8 scene con poligoni, archi e CopyMask uguali al riferimento; `test/run.sh` completo
 passato; `build.sh` invariato (4114 LC 77 %, Fmax 32,56 MHz: l'RTL non e' cambiato, il bitstream porta solo il firmware nuovo).
+
+**Immagini (2026-12-20, richiesta dell'utente dopo il banco di OpenGEOS sull'Atari: "se si potesse accelerare ulteriormente il ridisegno di finestre coperte da altre ... se e' il caso di aggiungere questa funzionalita' al QD Engine di qd-0.1 siamo ancora in tempo per farlo").**
+Misura: nel banco del Window Manager di OpenGEOS (VERAQD in atari800) il motore lavora il 5,9 % del tempo, il resto e' la 6502 che riscrive gli stessi comandi.
+Aggiunto (RTL + firmware): `REC_BEGIN vram_lo16, hi8, max16` ($70: da qui ogni byte che il motore prende dal FIFO e' scritto anche nella VRAM, al piu' `max` byte),
+`REC_END` ($71: risponde con i byte scritti, **0 se non sono entrati in `max`**: allora si ferma e non scrive oltre il limite, cosi' una registrazione che sfugge non
+copre font o scratch; il disegno e' stato eseguito comunque), `EXEC_LIST vram_lo16, hi8, len16` ($72: i prossimi `len` byte del flusso si leggono dalla VRAM; dentro una
+lista e' un salto). Regole: la lista gira sulla porta com'e' al momento dell'`EXEC_LIST` (niente CLIP nelle liste), nessuna traslazione ne' scala, le risposte si
+producono a ogni esecuzione. `GET_VERSION` bit 8 = immagini. RTL: `sa/sn` (flusso), `ra/rn/rec/rlim/rov` (registrazione), stati S_SR/S_SQ/S_RA/S_RB, porte OUT 16-21 e
+IN 7 in `qde_sys.v`; firmware `fw/qd_pic.s` (26 parole). Verifiche: ISS 720 prove x 2 modi (`QD_PIC=1` registra e riesegue, `QD_PIC=2` aggiunge limiti che non
+entrano), `tb_qd_sys` a livello di bus (letture larghe, salto fra liste, overflow, lista da 0 byte), RTL a chip intero (`QD_PIC=2 sh test/run_rtl.sh 5 2 60 511 2`
+e altri due), emulatore atari800 (`veraqd.c`, stessa logica) e `TESTQD.COM` sezione [10] (PASS 77, FAIL 0). Costi: `REC_BEGIN`+`REC_END` 29 istruzioni,
+`EXEC_LIST` 16, un comando letto dalla VRAM 4-6 clock in piu' per byte. **Sintesi: 4427 LC e 26,7-26,9 MHz (vedi README, "Area e timing"): il margine di 28 MHz non c'e'
+piu', va recuperato togliendo area dall'unita' prima di provare la scheda.** Non ancora usate da OpenGEOS (e' il passo seguente, lato OpenGEOS).
 
 **Percorso veloce dei glifi (2026-12-20, dopo il livello 2, solo firmware)**: `tx_prep` (una volta per DRAW_CHAR / DRAW_STRING) e il
 ramo veloce di `draw_char` in `fw/qd_text.s`: il carattere semplice (senza grassetto / corsivo) con un solo rettangolo di clip, dentro
@@ -323,7 +336,7 @@ personalita' del dispositivo PBI VERA, come la VEBRA: `-veraqd` al posto di `-ve
 ("La scheda VERAQD") e `DETAILED-PROJECT.md`.
 
 - atari800: `src/veraqd.c/.h` (port clock per clock di `qde_core.v` + `qde_sys.v`, sul modello di
-  `test/qde_iss.h`; col blitter di `vebra_blit.c`), `src/veraqd_fw.h` (il firmware, 3602 parole), modifiche in
+  `test/qde_iss.h`; col blitter di `vebra_blit.c`), `src/veraqd_fw.h` (il firmware, 3628 parole), modifiche in
   `src/pbi_verax16.c/.h` e `src/vera_video.c` (immagine di `mono_video.v`, finestra "VERAQD [A8]"),
   `test/veraqd/run.sh`.
 - **L'emulatore esegue il firmware vero.** `src/veraqd_fw.h` e' una copia: dopo aver cambiato `fw/*.s` rigenerarla
@@ -408,8 +421,8 @@ con quale toolchain e' stato fatto `out/blit.bin`.
 
 ## Non committato / fuori da questo lavoro
 
-- `fpga-vera/qd-0.1/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi);
-  il lato emulatore (VERAQD in atari800, `TESTQD.COM`, `fw2c.py`) nel commit di questo aggiornamento.
+- `fpga-vera/qd-0.1/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi, c95a14b lato emulatore;
+  le immagini nel commit che segue). Il lato emulatore delle immagini e' in `../atari800` (`veraqd.c/.h`, `veraqd_fw.h`).
 - `fpga-vera/oss/`: script e shim della build open-source di 47.0.2/48.0.1
   (e `out/` con 16 MB di log). Non committato, e' lavoro dell'utente.
 - `vera_pbi_handler.rom` (radice del repo, costruito dal `Makefile` della radice) **viene ricreato a ogni build del firmware PBI**

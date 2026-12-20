@@ -50,6 +50,7 @@ enum { OP_NOP = 0, OP_INIT_PORT, OP_SET_ORIGIN, OP_CLIP_RECT, OP_CLIP_RECTS, OP_
        OP_TEXT_FONT = 0x30, OP_TEXT_FACE, OP_TEXT_MODE, OP_DRAW_CHAR, OP_DRAW_STRING, OP_CHAR_WIDTH, OP_STRING_WIDTH, OP_FONT_INFO,
        OP_FRAME_ARC = 0x50, OP_PAINT_ARC, OP_ERASE_ARC, OP_INVERT_ARC, OP_FILL_ARC,
        OP_SECT_RECT = 0x40, OP_UNION_RECT, OP_PT_IN_RECT, OP_EMPTY_RECT, OP_EQUAL_RECT, OP_SUBTRACT_RECT, OP_OFFSET_RECT, OP_INSET_RECT,
+       OP_REC_BEGIN = 0x70, OP_REC_END, OP_EXEC_LIST,
        OP_SYNC = 0x7E, OP_ECHO = 0x7F };
 
 enum { G_STATE = 1, G_RECT = 2, G_LINE = 4, G_SHAPE = 8, G_COPY = 16, G_TEXT = 32, G_UTIL = 64, G_POLY = 128, G_MASK = 256 };
@@ -653,6 +654,13 @@ static void export_scene(const char *dir)
     scene_no++;
 }
 
+#define PIC_AT 0x1FC00      /* the last 1 KB of the engine area: the scratch is 1 KB at $1F800, the copy buffer 2 KB at $1F000 */
+#define PIC_ROOM 1024       /* the room of the list: PIC_AT up to the end of the VRAM */
+#define PIC_MAX 200         /* the list stops growing after this many bytes (the last command, a COPY_BITS_RAM at most 750, can still go over it) */
+static long pic_init_len, pic_start, pic_len, pic_elen, pic_limit;
+static int pic_over;
+static uint8_t pic_s2[64], pic_e2[1 << 16];
+static long pic_s2len, pic_e2len;
 static int run_scene(int groups, int ncmds, const char *dump)
 {
     long i;
@@ -690,8 +698,16 @@ static int run_scene(int groups, int ncmds, const char *dump)
         long from = 0;
         cpos[0] = slen; lpos[0] = logpos;
         if (step) snap[0] = malloc(SCRATCH_LO), memcpy(snap[0], ref_vram, SCRATCH_LO);
+        if (getenv("QD_PIC")) {           /* QD_PIC=1: the scene is recorded (REC_BEGIN .. REC_END), checked, and then run again from the VRAM (EXEC_LIST) on a fresh engine */
+            pic_init_len = slen;
+            pic_limit = PIC_ROOM;
+            if (atoi(getenv("QD_PIC")) == 2 && rr(0, 2) == 0) pic_limit = rr(10, 160);      /* QD_PIC=2: a third of the scenes have a limit that the list may not fit in */
+            put8(OP_REC_BEGIN); put16(PIC_AT & 0xFFFF); put8(PIC_AT >> 16); put16(pic_limit);
+            pic_start = slen;
+        }
         for (c = 0; c < ncmds; c++) {
             random_command(groups);
+            if (getenv("QD_PIC") && slen - pic_start > PIC_MAX) break;
             if (step && c + 1 < 4096) { cpos[c + 1] = slen; lpos[c + 1] = logpos; snap[c + 1] = malloc(SCRATCH_LO); memcpy(snap[c + 1], ref_vram, SCRATCH_LO); }
         }
         if (getenv("QD_CHECKSRC")) { long k; for (k = 0x12000; k < 0x1C000; k++) if (vram[k] != ref_vram[k]) { printf("SOURCE AREA differs at %05lx before the run: %02x %02x\n", k, vram[k], ref_vram[k]); break; } }
@@ -727,6 +743,14 @@ static int run_scene(int groups, int ncmds, const char *dump)
             return 0;
         }
     }
+    if (getenv("QD_PIC")) {
+        pic_len = slen - pic_start;
+        pic_elen = elen;
+        put8(OP_REC_END);
+        pic_over = pic_len + 1 > pic_limit;         /* REC_END's own opcode is a byte of the record */
+        if (pic_over) { expect[elen++] = 0; expect[elen++] = 0; }
+        else { expect[elen++] = pic_len & 255; expect[elen++] = pic_len >> 8; }
+    }
     put8(OP_SYNC);
     expect[elen++] = 0x55;
     /* run the firmware */
@@ -743,8 +767,50 @@ static int run_scene(int groups, int ncmds, const char *dump)
         for (i = 0; i < elen && i < Q.res_wr; i++) if (Q.res[i] != expect[i]) { printf("  byte %ld engine %02x reference %02x\n", i, Q.res[i], expect[i]); break; }
         goto fail;
     }
+    if (getenv("QD_PIC") && !pic_over) {
+        /* the second run: a fresh engine and the VRAM as it was; INIT_PORT, then the list from the VRAM */
+        uint8_t *s2 = pic_s2;
+        long n = 0;
+        uint8_t *e2 = pic_e2;
+        long e2len = pic_elen;
+        { long j; for (j = 0; j < pic_len; j++) if (vram[PIC_AT + j] != stream[pic_start + j]) { printf("REC: the list differs from the command stream at byte %ld: recorded %02x sent %02x (rn %ld ra %lx)\n", j, vram[PIC_AT + j], stream[pic_start + j], Q.rn, Q.ra); goto fail; } }
+        memcpy(e2, expect, pic_elen);
+        e2[e2len++] = 0x55;
+        memcpy(s2, stream, pic_init_len); n = pic_init_len;
+        s2[n++] = OP_EXEC_LIST; s2[n++] = PIC_AT & 255; s2[n++] = (PIC_AT >> 8) & 255; s2[n++] = PIC_AT >> 16;
+        s2[n++] = pic_len & 255; s2[n++] = pic_len >> 8;
+        s2[n++] = OP_SYNC;
+        pic_s2len = n; pic_e2len = e2len;
+        { long j; for (j = 0; j < SCRATCH_LO; j++) vram[j] = init_vram[j]; }
+        qde_reset(&Q);
+        qde_push_cmd(&Q, s2, n);
+        if (qde_run(&Q, 400000000L) < 0) { printf("EXEC_LIST: the firmware did not come back to the command loop\n"); goto fail; }
+        for (i = 0; i < SCRATCH_LO; i++)
+            if (vram[i] != ref_vram[i]) { printf("EXEC_LIST: VRAM differs at %05lx: engine %02x reference %02x (list of %ld bytes)\n", i, vram[i], ref_vram[i], pic_len); goto fail; }
+        if (Q.res_wr != e2len || memcmp(Q.res, e2, e2len)) {
+            printf("EXEC_LIST: results differ: engine %ld bytes, expected %ld\n", (long)Q.res_wr, e2len);
+            for (i = 0; i < e2len && i < Q.res_wr; i++) if (Q.res[i] != e2[i]) { printf("  byte %ld engine %02x expected %02x\n", i, Q.res[i], e2[i]); break; }
+            goto fail;
+        }
+        if (Q.sn != 0) { printf("EXEC_LIST: %ld bytes of the list left\n", Q.sn); goto fail; }
+    }
     if (getenv("QD_INSTRS")) printf("  scene: %ld engine instructions, %ld blits\n", Q.instrs, Q.blits);
     if (getenv("QD_RTL")) export_scene(getenv("QD_RTL"));
+    if (getenv("QD_RTL") && getenv("QD_PIC") && !pic_over) {      /* the second run as a scene of its own: the VRAM at the start with the list in it, the same picture at the end */
+        static uint8_t sv_stream[1 << 19], sv_expect[1 << 16], *ini2;
+        long sv_slen = slen, sv_elen = elen;
+        uint8_t *sv_init = init_vram;
+        memcpy(sv_stream, stream, slen); memcpy(sv_expect, expect, elen);
+        ini2 = malloc(RV_SIZE);
+        memcpy(ini2, init_vram, RV_SIZE);
+        memcpy(ini2 + PIC_AT, stream + pic_start, pic_len);
+        init_vram = ini2;
+        memcpy(stream, pic_s2, pic_s2len); slen = pic_s2len;
+        memcpy(expect, pic_e2, pic_e2len); elen = pic_e2len;
+        export_scene(getenv("QD_RTL"));
+        init_vram = sv_init; free(ini2);
+        memcpy(stream, sv_stream, sv_slen); slen = sv_slen; memcpy(expect, sv_expect, sv_elen); elen = sv_elen;
+    }
     return 0;
 fail:
     if (getenv("QD_DM")) {
