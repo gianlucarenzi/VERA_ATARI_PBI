@@ -90,7 +90,7 @@ BUNDLE_VERA = bundle_vera.py
 .PHONY: all clean cleanall install atr labels drivers clean_objs
 
 # The default target builds the PBI ROM and all three driver versions.
-all: $(TARGET) $(VEBRA_TARGET) $(SYS) drivers disk1-runcpm.atr disk2-veratests-40x30.atr disk2-veratests-80x30.atr disk2-veratests-80x60.atr disk3-standalone.atr disk4-rmtio.atr disk5-memtest.atr disk6-vebra.atr
+all: $(TARGET) $(VEBRA_TARGET) $(SYS) drivers disk1-runcpm.atr disk2-veratests-40x30.atr disk2-veratests-80x30.atr disk2-veratests-80x60.atr disk3-standalone.atr disk4-rmtio.atr disk5-memtest.atr disk6-vebra.atr disk7-veraqd.atr
 
 # Rule to generate the three resolution-specific drivers.
 # Each build requires a clean objects pass to ensure correct defines are applied.
@@ -186,6 +186,8 @@ TEST_IRQ_SRC  = vera-tests/test_irq.c
 TEST_IRQ_EXE  = TESTIRQ.COM
 TEST_BLIT_SRC = vera-tests/test_blit.c
 TEST_BLIT_EXE = TESTBLIT.COM
+TEST_QD_SRC   = vera-tests/test_qd.c
+TEST_QD_EXE   = TESTQD.COM
 TEST_MEM_SRC  = vera-tests/test_mem.c
 TEST_MEM_EXE  = TESTMEM.COM
 VERA_IRQ_SRC  = vera-tests/vera_irq.s
@@ -239,7 +241,7 @@ TEST_EXES     = TEST4.COM TEST8.COM TEST6.COM
 TESTGS_EXES   = TESTGS4.COM TESTGS8.COM TESTGS6.COM
 TESTMAZE_EXES = TESTMAZ4.COM TESTMAZ8.COM TESTMAZ6.COM
 TESTMTX_EXES  = TESTMTX4.COM TESTMTX8.COM TESTMTX6.COM
-ALL_TEST_EXES = $(TEST_EXES) $(TESTGS_EXES) $(TESTMAZE_EXES) $(TESTMTX_EXES) $(TEST_FX_EXE) $(TEST_IRQ_EXE) $(TEST_BLIT_EXE) $(TEST_MEM_EXE) $(TEST_RMT_EXE) $(TEST_RIO_EXE) $(TEST_PLAYER_EXE) $(RUNCPM_EXE)
+ALL_TEST_EXES = $(TEST_EXES) $(TESTGS_EXES) $(TESTMAZE_EXES) $(TESTMTX_EXES) $(TEST_FX_EXE) $(TEST_IRQ_EXE) $(TEST_BLIT_EXE) $(TEST_QD_EXE) $(TEST_MEM_EXE) $(TEST_RMT_EXE) $(TEST_RIO_EXE) $(TEST_PLAYER_EXE) $(RUNCPM_EXE)
 
 # Template: compile once to an intermediate binary, then bundle three times.
 # $(1) = output base name (7 chars max, no digit suffix)
@@ -301,6 +303,12 @@ $(TEST_IRQ_EXE): $(TEST_IRQ_SRC) $(VERA_IRQ_OBJ) vera-tests/vera_irq.h vera-test
 # needed).  Run it from a cold start of an atari800 with -vebra, or on a board with blit-0.1.
 $(TEST_BLIT_EXE): $(TEST_BLIT_SRC) $(VERA_IRQ_OBJ) vera-tests/vera_irq.h vera-tests/vera_detect.h
 	cl65 -t atari --start-addr 0x5000 -I vera-tests -o $(TEST_BLIT_EXE) $(TEST_BLIT_SRC) $(VERA_IRQ_OBJ)
+
+# VERAQD (qd-0.1 bitstream) QuickDraw engine, desktop, discovery, FIFOs, cursor and interrupt
+# (standalone, no VERA.SYS needed).  Run it from a cold start of an atari800 with -veraqd, or on a
+# board with qd-0.1.
+$(TEST_QD_EXE): $(TEST_QD_SRC) $(VERA_IRQ_OBJ) vera-tests/vera_irq.h vera-tests/vera_detect.h
+	cl65 -t atari --start-addr 0x5000 -I vera-tests -o $(TEST_QD_EXE) $(TEST_QD_SRC) $(VERA_IRQ_OBJ)
 
 # --- RMT player on POKEY + VERA PSG (standalone, no VERA.SYS needed) --------
 #   make TESTRMT.COM RMT_SONG=vera-tests/rmt/music/other.rmt
@@ -548,6 +556,17 @@ disk6-vebra.atr: $(TEST_BLIT_EXE) $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(FI
 	cp $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS .atrbuild/disk6/
 	cp $(TEST_BLIT_EXE) .atrbuild/disk6/AUTORUN.SYS
 	$(DIR2ATR) -E -b Dos20 $@ .atrbuild/disk6
+	$(PYTHON) $(FIX_ATR) $@
+	$(call copy_atr_to_fujinet,$@)
+
+# VERAQD (qd-0.1 bitstream) test, standalone: TESTQD.COM is the AUTORUN.SYS of the disk (cold start
+# of atari800 -veraqd)
+disk7-veraqd.atr: $(TEST_QD_EXE) $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(FIX_ATR)
+	rm -rf .atrbuild/disk7
+	mkdir -p .atrbuild/disk7
+	cp $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS .atrbuild/disk7/
+	cp $(TEST_QD_EXE) .atrbuild/disk7/AUTORUN.SYS
+	$(DIR2ATR) -E -b Dos20 $@ .atrbuild/disk7
 	$(PYTHON) $(FIX_ATR) $@
 	$(call copy_atr_to_fujinet,$@)
 

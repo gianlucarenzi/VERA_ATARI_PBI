@@ -152,6 +152,7 @@ Comandi:
     test/run.sh rtl                    # il chip intero contro il riferimento (RTL_ARGS="seeds scenes cmds groups jobs")
     test/run.sh video                  # ~10 minuti
     cc -O2 -o /tmp/qd_bench test/qd_bench.c && /tmp/qd_bench src/qd_fw.hex   # costo dei comandi in istruzioni
+    ../../../atari800/test/veraqd/run.sh   # il motore dell'emulatore (src/veraqd.c) contro le stesse scene
 
 Trappole di qd-0.1:
 - Il core legge `qd_fw.hex` dalla cartella di lavoro (`$readmemh`): `build.sh` lo genera in `src/` e lavora li'; i
@@ -276,7 +277,7 @@ Dettagli e tabelle: `fpga-vera/blit-0.1/README.md` (sezioni "Discovery" e
    puntatore, 2 byte); un cursore XOR richiede un'unita' dedicata.
 4. BitBlt con maschera a tre operandi, testo (stringhe) e rettangolo di
    contorno in un solo comando, se serviranno a GEOS (il chip e' al 98%).
-5. Poi: emulatori a2emu e VICE con il modello C (atari800 e' fatto: sotto),
+5. Poi: emulatori a2emu e VICE con il modello C (atari800 e' fatto, VEBRA e VERAQD: sotto),
    riscrittura di `VERA.SYS` e del driver GEOS sulle funzioni di discovery nuove.
 
 ## Emulatore atari800: VEBRA (2026-12-17)
@@ -311,6 +312,36 @@ opzioni e approssimazioni: `Documentation/EMULATOR-TESTS.{it,en}.md` (sezione
 - Prove di emulatore: su Xvfb (`DISPLAY=:99`), non sul display dell'utente;
   se si usa il display reale: finestra emulatore in alto a sinistra, VERA in
   basso a destra con wmctrl nello stesso comando di lancio, sempre `-nopatch`.
+
+## Emulatore atari800: VERAQD (2026-12-20)
+
+La scheda qd-0.1 si chiama **VERAQD**. In `../atari800` (repo separato, commit `0d5b8a1f`, pushato) e' una
+personalita' del dispositivo PBI VERA, come la VEBRA: `-veraqd` al posto di `-verax16` (con `-vebra` o
+`-verax16` insieme vince la VERAQD). Opzioni `-veraqd`, `--use-veraqd`, `-veraqd-rom`, `-veraqd-fw F` e
+`-veraqd-X` (= `-verax16-X`); chiavi di configurazione `VERAQD_ROM`, `VERAQD_FW`, `VERAQD_X` (letta come
+`VERAX16_X`); niente `-veraqd-psg-volume`. Dettagli e approssimazioni: `Documentation/EMULATOR-TESTS.{it,en}.md`
+("La scheda VERAQD") e `DETAILED-PROJECT.md`.
+
+- atari800: `src/veraqd.c/.h` (port clock per clock di `qde_core.v` + `qde_sys.v`, sul modello di
+  `test/qde_iss.h`; col blitter di `vebra_blit.c`), `src/veraqd_fw.h` (il firmware, 3602 parole), modifiche in
+  `src/pbi_verax16.c/.h` e `src/vera_video.c` (immagine di `mono_video.v`, finestra "VERAQD [A8]"),
+  `test/veraqd/run.sh`.
+- **L'emulatore esegue il firmware vero.** `src/veraqd_fw.h` e' una copia: dopo aver cambiato `fw/*.s` rigenerarla
+  (`python3 -I tools/qdasm.py fw/qd.s -o qd.hex` poi `python3 -I tools/fw2c.py qd.hex ../atari800/src/veraqd_fw.h`);
+  `test/veraqd/run.sh` in atari800 rifiuta una copia diversa dal firmware di questo repo, poi fa girare nel
+  motore le scene casuali di `qd_test` (`QD_RTL`) contro il riferimento C. `-veraqd-fw F` prova un hex senza
+  ricompilare.
+- Qui: `vera-tests/test_qd.c` -> `make TESTQD.COM` (PASS 65, FAIL 0 su `-xl -pal -nopatch -veraqd -run TESTQD.COM`),
+  `make disk7-veraqd.atr` (`AUTORUN.SYS`); `vera-tests/vera_detect.h` ha la famiglia `VERA_FAMILY_QD` e
+  `vera_detect_qd()`.
+- Tempi: sulla durata di tre scene casuali il motore dista dall'RTL dello 0,1% o meno. Approssimazioni: nessuna
+  contesa sulla RAM (un accesso del motore alla VRAM costa 6 clock fissi), IRQ al piu' una scanline Atari in ritardo,
+  cambi a meta' riga visibili dalla riga dopo, `VIDEO_BASE` preso all'inizio del quadro, nessuna cache per riga.
+- Trovato dal test dell'emulatore: `CHAR_WIDTH` risponde con **2 byte** (little endian), non 1: era sbagliata la
+  Programmer's Reference (corretta), il firmware e il riferimento erano gia' coerenti.
+- Prove di emulatore: come per la VEBRA, su Xvfb (`DISPLAY=:99`), sempre `-nopatch`; sul display vero finestra
+  emulatore in alto a sinistra e VERAQD in basso a destra (il window manager non lascia posizionare al pixel).
+  Attenzione a `pkill -f` con un pattern largo: ammazza anche l'emulatore lanciato sul display dell'utente.
 
 ## Comandi
 
@@ -377,8 +408,10 @@ con quale toolchain e' stato fatto `out/blit.bin`.
 
 ## Non committato / fuori da questo lavoro
 
-- `fpga-vera/qd-0.1/`: tutto il lavoro di questa sessione (non committato: lo fara' l'utente quando vuole).
+- `fpga-vera/qd-0.1/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi);
+  il lato emulatore (VERAQD in atari800, `TESTQD.COM`, `fw2c.py`) nel commit di questo aggiornamento.
 - `fpga-vera/oss/`: script e shim della build open-source di 47.0.2/48.0.1
   (e `out/` con 16 MB di log). Non committato, e' lavoro dell'utente.
-- `vera_pbi_handler.rom` risulta cancellato nell'albero di lavoro (prima di
-  questa sessione). Non toccato.
+- `vera_pbi_handler.rom` (radice del repo, costruito dal `Makefile` della radice) **viene ricreato a ogni build del firmware PBI**
+  (detto dall'utente il 2026-12-20): se in `git status` risulta cancellato o modificato e' rumore della build. Non metterlo
+  nei commit del lavoro sulla FPGA, a meno che l'utente lo chieda. qd-0.1 non lo produce.

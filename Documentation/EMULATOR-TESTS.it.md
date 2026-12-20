@@ -34,6 +34,11 @@ schermo fisso 640×480 1 bpp, desktop grigio all'accensione, blitter 2D a
 `$D11B-$D11D`). È la stessa scheda PBI, avviata con `-vebra` al posto di
 `-verax16`: vedere [La scheda VEBRA](#la-scheda-vebra).
 
+E c'è la **VERAQD**: la stessa scheda con il bitstream `qd-0.1`
+(`fpga-vera/qd-0.1`: schermo 640×480 1 bpp con cursore hardware e un piccolo
+processore nell'FPGA che esegue QuickDraw da comandi scritti in un registro).
+Si avvia con `-veraqd`: vedere [La scheda VERAQD](#la-scheda-veraqd).
+
 # Prerequisiti
 
 ## Compilare l'emulatore
@@ -50,6 +55,8 @@ L'emulazione della VERA è in `src/pbi_verax16.c` (registri, FX, audio, SPI)
 e `src/vera_video.c` (rendering). Senza `--enable-pbi-verax16` le opzioni
 `-verax16` non esistono. La VEBRA non richiede altre opzioni: si compila con lo
 stesso `--enable-pbi-verax16` (il suo blitter è in `src/vebra_blit.c`).
+Lo stesso vale per la VERAQD (il suo motore è in `src/veraqd.c`, con il
+firmware del bitstream in `src/veraqd_fw.h`).
 
 ## ROM del sistema operativo Atari
 
@@ -160,6 +167,19 @@ $EMU -xl -pal -nopatch -verax16 -verax16-rom vera_pbi_handler.rom \
 Non c'è `-vebra-psg-volume`: il bitstream non ha audio. Nel file di
 configurazione `VEBRA_ROM` è la ROM della VEBRA; ogni altra chiave `VEBRA_X`
 è letta come `VERAX16_X`.
+
+## Opzioni della scheda VERAQD
+
+| Opzione | Significato |
+|---|---|
+| `-veraqd` | attiva la VERAQD al posto della VeraX16 (alias `--use-veraqd`); con `-veraqd` e `-vebra` o `-verax16` insieme vince la VERAQD |
+| `-veraqd-rom F` | ROM handler della VERAQD (default: nessuna; `VERAX16_ROM` non viene usata) |
+| `-veraqd-fw F` | firmware del motore QuickDraw: il file hex di `tools/qdasm.py` (default: quello del bitstream, incorporato nell'emulatore) |
+| `-veraqd-pbi-id N`, `-veraqd-config-ms N`, `-veraqd-debuglevel N`, `-veraqd-scale N`, `-veraqd-renderer R`, `-veraqd-sdcard F` | uguali a `-verax16-…` |
+
+Non c'è `-veraqd-psg-volume`: il bitstream non ha audio. Nel file di
+configurazione `VERAQD_ROM` è la ROM della VERAQD, `VERAQD_FW` il firmware; ogni
+altra chiave `VERAQD_X` è letta come `VERAX16_X`.
 
 ## Opzioni utili di atari800
 
@@ -392,6 +412,118 @@ Compila il motore con un harness su host e lo confronta con
 `fpga-vera/blit-0.1/test/blit_model.c` di questo repository (si cambia con
 `BLIT_MODEL`), operazione per operazione, scritture in RAM comprese.
 
+# La scheda VERAQD
+
+La **VERAQD** è la stessa scheda (scheda PBI, FPGA a 25 MHz, registri a
+`$D100-$D11F`, bit di selezione `$80` di `$D1FF`) con il bitstream `qd-0.1`.
+Per il software è una VERA con schermo fisso 640×480 1 bpp, un cursore 16×16
+e un **motore QuickDraw**: un processore a 16 bit (il QDE) con il suo
+firmware, che esegue i comandi scritti in `QD_FIFO` (`$D10D`) e disegna
+rettangoli, ovali, linee, poligoni, archi, copie di bitmap e testo con il
+blitter. L'interfaccia è in
+`Documentation/VERA-QD-0.1-Programmers-Reference.md`.
+
+Nell'emulatore è una *personalità* dello stesso dispositivo, come la VEBRA:
+porte di indirizzo, VRAM, SPI/SD, interrupt di VSync e di riga, latch PBI e
+RAMbo 256K sono quelli della VeraX16. La finestra VERA ha il titolo
+**VERAQD [A8]**. Il motore **esegue il firmware vero del bitstream**
+(`fw/qd.s`, 3602 parole su 4096) su un modello a clock del QDE e del suo
+blitter: ogni comando fa ciò che fa la scheda, e un firmware nuovo non richiede
+di toccare l'emulatore.
+
+## Avviarla
+
+```sh
+$EMU -xl -pal -nopatch -veraqd -run TESTQD.COM
+$EMU -xl -pal -nopatch -veraqd -veraqd-fw altro.hex -run TESTQD.COM
+```
+
+- Nessuna ROM handler di default (come la VEBRA: `VERAX16_ROM` non è usata).
+- Il firmware incorporato è quello di `fpga-vera/qd-0.1/fw`. Dopo averlo
+  cambiato: `python3 -I tools/qdasm.py fw/qd.s -o qd.hex`, poi
+  `python3 -I tools/fw2c.py qd.hex ../../../atari800/src/veraqd_fw.h`;
+  `test/veraqd/run.sh` rifiuta un `veraqd_fw.h` che non è il firmware del
+  repository della scheda. `-veraqd-fw` prova un firmware senza ricompilare.
+- Partire a freddo: il firmware dipinge il desktop grigio (2,4 ms, BUSY nel
+  frattempo) e solo allora accende il VGA. Il tasto RESET dell'Atari non lo
+  ridipinge (la scheda ha solo il reset di accensione); `QD_CTRL` bit 1
+  (RESTART) fa ripartire il motore e ridipinge il desktop.
+- I test che usano audio, FX, layer o il driver testuale (`TESTFX`, `TESTPLR`,
+  `TESTRMT`, `TEST*`) sono per la VeraX16.
+
+Che cosa vede di diverso il software rispetto alla VeraX16:
+
+| | VERAQD |
+|---|---|
+| Discovery | DCSEL 63 legge `'V',0,1,1`; DCSEL 62 legge `'Q','D','R','W'`; DCSEL 61 legge interfaccia 1, capacità `$FF` (`vera_identify()`, `vera_detect_qd()` in `vera-tests/vera_detect.h`) |
+| `$D10D-$D119` | `QD_FIFO`, stato/controllo, conteggi, caricatore del firmware, cursore (al posto dei layer) |
+| `$D11B-$D11D` | la finestra grezza del blitter, usabile dalla CPU solo a QDE fermo (`QD_CTRL` bit 0) |
+| bit 3 di `IEN` / `ISR` | il motore è diventato inattivo (coda vuota, nulla in corso) oppure comando `IRQ`; si azzera scrivendo 1 |
+| `DC_VIDEO` | solo il modo di uscita (2 bit): 1 = VGA, ogni altro valore video spento; lo accende il firmware dopo il desktop |
+| Layer, sprite, palette | non esistono: tutta la VRAM da 128 KB è del motore (schermo da `VIDEO_BASE`, 80 byte per riga) |
+| FX | solo `FX_CTRL` (DCSEL 2, `$D109`): scritture trasparenti, hop a 16 bit, modo 4 bit |
+| Audio | nessuno |
+
+## TESTQD — motore QuickDraw, desktop, discovery, FIFO, cursore, interrupt
+
+```sh
+$EMU -xl -pal -nopatch -veraqd -run TESTQD.COM
+```
+
+Si compila con `make TESTQD.COM` (standalone, senza `VERA.SYS`; `make
+disk7-veraqd.atr` lo mette come `AUTORUN.SYS` di un disco). Controlla i frame di
+discovery, il desktop dipinto dal firmware, `ECHO`/`SYNC`/`GET_VERSION`, le
+risposte in ordine, rettangoli (con pattern, clip e `SECT_RECT`), linee, ovali,
+rettangoli arrotondati e penna larga (con `GET_PIXEL` e leggendo la VRAM), il
+testo (copia il set di caratteri della ROM Atari nella VRAM come font QuickDraw
+e confronta i glifi disegnati con la ROM), la FIFO con il QDE fermo, i registri
+del cursore, e l'interrupt di fine comando con l'hook IRQ. Sull'emulatore:
+**PASS 65, FAIL 0**. Poi mostra due righe di velocità (la CPU 6502 è il collo
+di bottiglia: il motore impiega 57540 clock, 2,3 ms, per riempire lo schermo e
+5400 clock, 0,22 ms, per 20 caratteri) e disegna una scena nella finestra
+VERAQD: desktop, finestra con titolo, testo, ovale, linee, pulsante arrotondato
+e un cursore a freccia che rimbalza finché non si preme un tasto.
+
+## Che cosa modella l'emulazione, e che cosa no
+
+Il QDE è un port in C di `qde_core.v` e `qde_sys.v` (`src/veraqd.c`, senza
+header di atari800, sul modello `test/qde_iss.h` del repository della scheda)
+con il blitter di `src/vebra_blit.c` (lo stesso `blitter.v` della blit-0.1).
+
+- **Tempo.** Il clock a 25 MHz deriva dai cicli della CPU Atari e il motore
+  avanza fino a *adesso* a ogni accesso a un registro VERA e a ogni riga di
+  raster. Un'istruzione costa 2 clock (3 per `LD`/`LDA`/`LDP`/`RET`/`MUL`), un'I/O
+  quello della sua unità (3 clock per una porta veloce, di più per un byte di
+  comando, un byte di VRAM o l'avvio del blitter), e attende come l'HDL: FIFO
+  comandi vuota, FIFO risposte piena, blitter occupato. Su tre scene casuali la
+  durata totale differisce dalla simulazione RTL dello 0,1% o meno
+  (192600 contro 192435 clock, 145000 contro 144855, 118400 contro 118500).
+- **Nessuna contesa sulla RAM.** Un accesso del motore alla VRAM costa 6 clock
+  fissi in tutto (3 della porta, 3 di attesa della RAM); sulla scheda la scansione video e la CPU si dividono
+  la RAM. L'accordo è a pochi clock per istruzione, non al clock.
+- **Interrupt.** Il bit 3 di ISR è esatto quando si legge; la linea IRQ verso la
+  CPU sale alla sincronizzazione successiva, al più una scanline Atari in ritardo.
+- **Immagine.** Una riga è l'immagine della VRAM, dei colori e del cursore al
+  momento in cui la riga VERA viene avanzata: un cambiamento a metà riga si
+  vede dalla riga successiva. `VIDEO_BASE` si prende all'inizio del quadro
+  (la scheda lo prende alla fine dell'ultima riga). Nessuna cache: ogni riga
+  si ridisegna (sono 80 byte).
+- **Risposte.** Leggere `QD_FIFO` con la FIFO vuota dà 0; la scheda dà il byte
+  vecchio che la memoria della FIFO ha in quel punto (non è un dato valido).
+
+### Verificare il solo motore
+
+```sh
+cd ../atari800
+test/veraqd/run.sh            # 6 semi × 3 scene × 40 comandi, tutti i gruppi
+```
+
+Assembla il firmware di questo repository, controlla che sia quello incorporato
+in `src/veraqd_fw.h`, e fa girare nel motore le scene casuali di
+`fpga-vera/qd-0.1/test/qd_test.c` (le stesse che il testbench HDL della scheda
+intera esegue), confrontando VRAM e risposte con il riferimento C di
+QuickDraw. Il repository della scheda si cambia con `VERAQD_BOARD`.
+
 # Risoluzione dei problemi
 
 | Sintomo | Causa / rimedio |
@@ -405,3 +537,5 @@ Compila il motore con un harness su host e lo confronta con
 | `ERROR: no VEBRA (blit-0.1) card found.` | manca `-vebra` (oppure è stato usato `-verax16`) |
 | `FAIL [2] desktop` in `TESTBLIT` | l'emulatore non è partito a freddo: qualcosa ha già usato il blitter, o il programma è stato eseguito due volte; avviare un emulatore nuovo |
 | La finestra VEBRA mostra un banner di testo (`VERA MODULE FW`) | è stata data la ROM handler della VeraX16 con `-vebra-rom` o `VEBRA_ROM`; scrive testo sopra il desktop |
+| `ERROR: no VERAQD (qd-0.1) card found.` | manca `-veraqd` (oppure è stato usato `-vebra` o `-verax16`) |
+| `FAIL [2] power-on desktop` in `TESTQD` | l'emulatore non è partito a freddo: il programma è stato eseguito due volte e il desktop è stato ridisegnato; avviare un emulatore nuovo |

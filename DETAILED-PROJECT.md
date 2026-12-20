@@ -84,6 +84,17 @@ La VEBRA (Versatile Embedded Blitter Retro Adapter) è la stessa scheda PBI con 
 *   **ROM handler:** nessuna di default (quella della VeraX16 scrive testo sul layer 1 e coprirebbe il desktop); `-vebra-rom F` / `VEBRA_ROM`. La ROM minimale della VEBRA è `vebra_pbi_handler.s` (`make vebra_pbi_handler.rom`): nessuna funzione implementata, come `vera_pbi_handler.s`; l'INIT attende il desktop e disegna un banner 6×8 su fondo bianco con release, interfaccia e capacità lette dalla scheda.
 *   **Verifica:** `test/vebra/run.sh` in atari800 (motore contro `blit_model.c`, 8 semi × 2000 operazioni, più il desktop); confronto con il testbench HDL su 13 operazioni di benchmark e su casi di uso sbagliato; `TESTBLIT.COM` sull'emulatore (PASS 86, FAIL 0, PAL e NTSC). Dettagli e opzioni: `Documentation/EMULATOR-TESTS.it.md`.
 
+### VERAQD (bitstream `fpga-vera/qd-0.1`)
+
+La VERAQD è la stessa scheda PBI con il bitstream `qd-0.1`, il motore QuickDraw (processore QDE programmabile con firmware caricabile, schermo 640×480 1 bpp, cursore 16×16). Come la VEBRA è una *personalità* del dispositivo di `src/pbi_verax16.c`: si attiva con `-veraqd` (con `-vebra` o `-verax16` insieme vince la VERAQD), riusa porte di indirizzo, VRAM, SPI/SD, IRQ di VSync e di riga, latch `$D1FF` e RAMbo, e ha la finestra "VERAQD [A8]". Cambia ciò che il software vede:
+
+*   **Identità:** DCSEL 63 `'V',0,1,1`, DCSEL 62 `'Q','D','R','W'`, DCSEL 61 interfaccia 1, capacità `$FF`.
+*   **Registri:** `$D10D-$D119` sono `QD_FIFO`, stato/controllo, conteggi, caricatore del firmware e cursore (niente layer); `$D11B-$D11D` la finestra grezza del blitter, valida solo a QDE fermo; bit 3 di IEN/ISR = motore inattivo o comando `IRQ`; `DC_VIDEO` ha solo il modo di uscita (2 bit); nessuno sprite, nessuna palette, nessun audio; di FX resta `FX_CTRL`.
+*   **Motore:** `src/veraqd.c/.h` è un port in C, clock per clock, di `qde_core.v` e `qde_sys.v` (sul modello `test/qde_iss.h`), senza header di atari800, con il blitter di `src/vebra_blit.c`. **Esegue il firmware vero** del bitstream, incorporato in `src/veraqd_fw.h` (generato da `fpga-vera/qd-0.1/tools/fw2c.py`; `-veraqd-fw F` ne carica un altro). Sincronizzato come il blitter della VEBRA a ogni accesso ai registri e a ogni riga di raster; sulla durata di tre scene casuali dista dall'RTL dello 0,1% o meno.
+*   **Immagine:** `src/vera_video.c` disegna a ogni riga il bitmap da `VIDEO_BASE` con `col0`/`col1` e il cursore (maschera/dati, invertito, trasparente) come `mono_video.v`; nessuna cache per riga.
+*   **Approssimazioni note:** nessuna contesa sulla RAM (un accesso del motore alla VRAM costa 6 clock fissi); IRQ al più una scanline Atari in ritardo; cambi a metà riga visibili dalla riga successiva.
+*   **Verifica:** `test/veraqd/run.sh` in atari800 (firmware incorporato uguale a quello del repository, poi le scene casuali di `qd_test` contro il riferimento C di QuickDraw); `TESTQD.COM` sull'emulatore (PASS 65, FAIL 0). Dettagli e opzioni: `Documentation/EMULATOR-TESTS.it.md`.
+
 ## Coprocessore FX — Copertura completa registri (`src/pbi_verax16.c`)
 
 Il coprocessore VERA FX espone i propri registri agli indirizzi fisici `$D109–$D10C`, multiplexati dal campo `DCSEL` del registro `CTRL` (`$D105`). Tutti i banchi da DCSEL=2 a DCSEL=6 sono emulati con comportamento read/write completo.

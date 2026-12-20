@@ -242,7 +242,7 @@ so one block can be shared by every port.
 | $32 | TEXT_MODE | mode8 | |
 | $33 | DRAW_CHAR | char8 | a character outside the font's first..last, or with no font, draws nothing and does not move the pen |
 | $34 | DRAW_STRING | n8, n chars | |
-| $35 | CHAR_WIDTH | char8 | -> 1 byte |
+| $35 | CHAR_WIDTH | char8 | -> 2 bytes (little endian): the advance, bold included |
 | $36 | STRING_WIDTH | n8, n chars | -> 2 bytes (little endian) |
 | $37 | GET_FONT_INFO | | -> 4 bytes: ascent, descent (height - ascent), the widest advance of the font, leading (0); all 0 without a font |
 

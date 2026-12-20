@@ -100,6 +100,9 @@ static unsigned int vera_detect(void)
 #define VERA_FAMILY_NONE   0   /* no VERA, or an older one without DCSEL 63 */
 #define VERA_FAMILY_STOCK  1   /* 47.x / 48.x firmware */
 #define VERA_FAMILY_BLIT   2   /* blit bitstream */
+#define VERA_FAMILY_QD     3   /* qd bitstream (QuickDraw engine: fpga-vera/qd-x.y), DCSEL 62 reads 'Q','D','R','W';
+                                * DCSEL 61: iface, caps (bit 0 engine, 1 cursor, 2 640x480 1 bpp display, 3 engine
+                                * interrupt, 4 power-on desktop, 5 firmware loader, 6 raw blitter, 7 programmable) */
 
 #define VERA_BLIT_CAP_BLIT     0x01   /* blitter at $D11B-$D11D */
 #define VERA_BLIT_CAP_PATTERN  0x02   /* 8x8 pattern source */
@@ -146,6 +149,10 @@ static unsigned char vera_identify(vera_ident_t *id)
         id->family = VERA_FAMILY_BLIT;
         vera_dc_frame(61, f);
         id->iface = f[0]; id->caps = f[1]; id->nregs = f[2];
+    } else if (f[0] == 'Q' && f[1] == 'D' && f[2] == 'R' && f[3] == 'W') {
+        id->family = VERA_FAMILY_QD;
+        vera_dc_frame(61, f);
+        id->iface = f[0]; id->caps = f[1];
     } else if (id->major >= 47) {
         id->family = VERA_FAMILY_STOCK;
     }
@@ -162,6 +169,23 @@ static unsigned int vera_detect_blit(vera_ident_t *id)
 {
     vera_select();
     if (vera_identify(id) != VERA_FAMILY_BLIT) {
+        vera_release();
+        return 0;
+    }
+    atexit(vera_release);
+    *(volatile unsigned char *)0xD100 = 0x00;
+    *(volatile unsigned char *)0xD101 = 0x00;
+    *(volatile unsigned char *)0xD102 = 0x00;
+    return VERA_CARD_ID;
+}
+
+/*
+ * vera_detect_qd() — like vera_detect_blit() but for the qd bitstream (family 'QDRW'): *id has iface and caps.
+ */
+static unsigned int vera_detect_qd(vera_ident_t *id)
+{
+    vera_select();
+    if (vera_identify(id) != VERA_FAMILY_QD) {
         vera_release();
         return 0;
     }
