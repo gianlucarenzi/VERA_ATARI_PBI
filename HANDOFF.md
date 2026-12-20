@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-17 (blitter 1 bpp fatto e verificato; build e test ora scelgono da soli la toolchain, Debian 11 e 13).
+Ultimo aggiornamento: 2026-12-20 (nuovo `fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi 4114 LC, 32,6 MHz; niente su scheda).
 
 ## Progetti in questo repo
 
@@ -13,8 +13,10 @@ Ultimo aggiornamento: 2026-12-17 (blitter 1 bpp fatto e verificato; build e test
    `DETAILED-PROJECT.md`. Questo progetto non e' stato toccato nell'ultima
    sessione.
    - Regola per l'emulatore: lanciare sempre atari800 con `-nopatch`.
-2. **`fpga-vera/blit-0.1`** (nuovo, vedi sotto): bitstream VERA come
+2. **`fpga-vera/blit-0.1`** (vedi sotto): bitstream VERA come
    acceleratore 2D per un window manager.
+3. **`fpga-vera/qd-0.1`** (nuovo, 2026-12-20, vedi "Stato di fpga-vera/qd-0.1"):
+   lo stesso, ma con un processore (QDE) che esegue comandi QuickDraw.
 
 Altri progetti dell'utente in `~/Progetti` (non in questo repo, non esaminati):
 `APPLE` (a2emu), `C64` (VICE), `X16`, `VERA_COMMON`, `atari800`, `AT2019`.
@@ -82,6 +84,63 @@ nextpnr dipende da seed e piazzamento: riverificare a ogni modifica.
 
 Non fatto: prova su scheda (mai programmata), blitter, cursore, emulatori,
 documentazione dei registri.
+
+## Stato di fpga-vera/qd-0.1 (2026-12-20)
+
+Richiesta dell'utente: "una cartella alla pari di blit 1.0 con tutto il codice RTL per modificare il
+bitstream (non l'hardware) e implementare QuickDraw; tutte le possibili funzioni QuickDraw, perche' una volta
+fatto l'hardware dobbiamo sottostare a quelle impostazioni". Obiettivo di fondo: OpenGEOS (`~/Progetti/OpenGEOS`)
+e' troppo lento in C, anche su una 6502 a 1 MHz; serve un solo sprite (il cursore), icone in VRAM, 640x480 a 1 bpp,
+SD via SPI invariata, registri a 5 bit.
+
+**Decisione (cambia la raccomandazione data prima, che era una FSM cablata):** un **motore programmabile**.
+Una FSM per funzione fissa l'elenco quando si sintetizza e costa celle per ogni funzione; un piccolo processore
+(QDE) con il programma nella EBR (4096 parole, caricabile dal bus) tiene le funzioni nel firmware: aggiungerne
+non costa area. L'RTL fissa solo le primitive (blitter, 16 ROP, linee, pattern 8x8, cursore, code, 4096 parole
+di programma, 512 di dati).
+
+Dettagli, ISA, tabella dei comandi e di cosa manca: `fpga-vera/qd-0.1/README.md`; registri e comandi per chi
+programma: `Documentation/VERA-QD-0.1-Programmers-Reference.md` (inglese).
+
+Fatto e verificato **in simulazione** (nessuna prova su scheda, nessuna simulazione della netlist):
+- RTL: `qde_core.v` (processore a due fasi D/X con predecodifica), `qde_sys.v` (code, I/O, caricamento firmware),
+  `mono_video.v` (640x480 1 bpp + cursore 16x16 con maschera), `top.v` (bus come blit-0.1). Blitter, `vram_if`,
+  `addr_data`, SPI, I2S a riposo: da blit-0.1 invariati.
+- Firmware `fw/*.s` (2637 parole su 4096), assemblatore `tools/qdasm.py`, simulatore `test/qde_iss.h`,
+  riferimento C `test/qd_ref.h` (porting del QuickDraw di OpenGEOS).
+- Tutte le funzioni di `OpenGEOS/inc/og_qd.h`: rettangoli, rettangoli arrotondati, ovali, linee (veloci con il
+  blitter), penna/pattern/modi, porte salvabili, clip a 8 rettangoli, CopyBits (VRAM o flusso, sovrapposizione),
+  ScrollRect/MoveRect, testo (grassetto, corsivo, sottolineato), utility sui rettangoli, cursore, colori, base video.
+- Sintesi (Yosys 0.52 + nextpnr 0.7, Debian 13): 4114/5280 LC (77%), 23 EBR, 1 DSP, 32,6 MHz (una semina).
+- `test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]`: tutti PASS (rtl e video sono lenti).
+
+**Non fatto**: archi, poligoni, regioni, CopyMask, ridimensionamento in CopyBits, stili di testo ombra/contorno,
+immagini (restano 1459 parole di programma: archi, poligoni e CopyMask ci stanno, le regioni complete no);
+sintesi con piu' semi; netlist dopo la sintesi; scheda reale; atari800/VEBRA e `VERA.SYS` per i nuovi registri;
+ottimizzare ovali/rettangoli arrotondati (190 istruzioni a riga).
+
+Comandi:
+
+    cd fpga-vera/qd-0.1
+    ./build.sh                         # assembla fw/qd.s -> src/qd_fw.hex, sintetizza: out/qd.bin (circa 10 minuti)
+    test/run.sh                        # pins i2s addr blit core fw desktop sys (pochi minuti)
+    test/run.sh rtl                    # il chip intero contro il riferimento (RTL_ARGS="seeds scenes cmds groups jobs")
+    test/run.sh video                  # ~10 minuti
+    cc -O2 -o /tmp/qd_bench test/qd_bench.c && /tmp/qd_bench src/qd_fw.hex   # costo dei comandi in istruzioni
+
+Trappole di qd-0.1:
+- Il core legge `qd_fw.hex` dalla cartella di lavoro (`$readmemh`): `build.sh` lo genera in `src/` e lavora li'; i
+  testbench copiano il file nella cartella da cui lanciano `vvp` e caricano il firmware anche con `+HEX=`.
+- Il simulatore a livello di istruzione risponde a `IN VERS` con 0x8001 (bit 15 = "niente scrivania"): serve a far
+  confrontare VRAM intere casuali. In RTL il bit 15 c'e' solo se si compila con `-DQD_SIM_NODESKTOP`; senza, il
+  reset dipinge la scrivania (2,4 ms, BUSY alto) e accende il VGA.
+- ISR bit 3 si alza a ogni "motore a riposo" oltre che con il comando IRQ: azzerarlo (scrivere 1) prima di abilitare IEN bit 3.
+- Il cursore deve stare a un multiplo di 64 byte (maschera a 8 parole dopo i dati: nessun sommatore nel video).
+- `VIDEO_BASE` vale dal quadro dopo; il cursore si legge una riga prima.
+- `qd_test` (`QD_RTL=dir`) esporta le scene (comandi, VRAM prima e dopo, risposte) per `tb_qd_top.v`.
+- Prima versione del core (un clock per istruzione): 5389 LC e 14 MHz. Non tornarci: il percorso critico era
+  decodifica -> lettura registri -> addizionatore -> mux -> flag Z; ora Z e' calcolato pigro (da `zres`) e tutto
+  quello che si puo' e' predecodificato nella fase D.
 
 ## Blitter e discovery (2026-12-17, seconda sessione)
 
@@ -288,6 +347,7 @@ con quale toolchain e' stato fatto `out/blit.bin`.
 
 ## Non committato / fuori da questo lavoro
 
+- `fpga-vera/qd-0.1/`: tutto il lavoro di questa sessione (non committato: lo fara' l'utente quando vuole).
 - `fpga-vera/oss/`: script e shim della build open-source di 47.0.2/48.0.1
   (e `out/` con 16 MB di log). Non committato, e' lavoro dell'utente.
 - `vera_pbi_handler.rom` risulta cancellato nell'albero di lavoro (prima di
