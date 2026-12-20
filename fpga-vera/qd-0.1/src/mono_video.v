@@ -61,12 +61,17 @@ module mono_video(
 
     always @(posedge clk or posedge rst) begin
         if (rst) begin
+`ifdef QD_REAL_RESET
+            x <= 10'd0;                  // the values of the hardware (test/gatelevel.sh compares the RTL with the netlist)
+            y <= 10'd0;
+`else
 `ifdef __ICARUS__
-            x <= 10'd750;
+            x <= 10'd750;                // simulation only: near the end of a frame, so the first sync pulses come at once
             y <= 10'd523;
 `else
             x <= 10'd0;
             y <= 10'd0;
+`endif
 `endif
         end else begin
             x <= h_last ? 10'd0 : x + 10'd1;

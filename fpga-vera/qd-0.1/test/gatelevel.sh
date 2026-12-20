@@ -16,9 +16,12 @@ trap 'rm -rf "$OUT"' EXIT
 SRC=$HERE/../src
 WHAT=${1:-all}
 
-# the RTL, with the desktop (no QD_SIM_NODESKTOP), the firmware in the working directory
+# the RTL, with the desktop (no QD_SIM_NODESKTOP), the firmware in the working directory.  The two switches make
+# it start where the netlist does, or the first frame (and so the checksum of the VGA pins) would differ: QD_REAL_RESET,
+# the video counters at 0,0 as in the hardware (the RTL simulation starts them near the end of a frame to see sync at once),
+# and QD_ZERO_VRAM, the VRAM at zero (the RTL model starts with a ramp; the SPRAM of the chip is undefined at power-up).
 python3 -I "$HERE/../tools/qdasm.py" "$HERE/../fw/qd.s" -o "$OUT/qd_fw.hex" > /dev/null
-iverilog -g2012 -o "$OUT/rtl" "$HERE/tb_qd_gl.v" "$SRC/top.v" "$SRC/qde_sys.v" "$SRC/qde_core.v" "$SRC/mono_video.v" \
+iverilog -g2012 -DQD_REAL_RESET -DQD_ZERO_VRAM -o "$OUT/rtl" "$HERE/tb_qd_gl.v" "$SRC/top.v" "$SRC/qde_sys.v" "$SRC/qde_core.v" "$SRC/mono_video.v" \
     "$SRC/blitter.v" "$SRC/addr_data.v" "$SRC/vram_if.v" "$SRC/main_ram.v" "$SRC/reset_sync.v" "$SRC/i2s_idle.v" "$SRC/spi/spictrl.v"
 (cd "$OUT" && vvp rtl) > "$OUT/rtl.log"
 tail -3 "$OUT/rtl.log"

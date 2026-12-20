@@ -54,8 +54,10 @@ module tb_qd_gl;
         end
     end
     // the line the video is on: one hsync pulse ends a line, the first line is the first after the reset
+    // (nclk > 4: the RTL's output register starts at X and becomes 0 at the first clock, which Verilog counts as a falling
+    // edge; the netlist's starts at 0.  That one edge made vline one more in the RTL, the cursor one line lower, and the checksum differ.)
     integer vline = 0;
-    always @(negedge vga_hsync) vline = vline + 1;
+    always @(negedge vga_hsync) if (nclk > 4) vline = vline + 1;
 
     // ---- the bus ----
     task idle_clks(input integer n); begin repeat (n) @(posedge clk25); end endtask
@@ -211,7 +213,11 @@ module tb_qd_gl;
         cmd(8'h69); cmd(8'h40); cmd(8'hF0); cmd(8'h01);                                              // CURSOR_SHAPE $1F040
         cmd(8'h6B); cmd(8'h23); cmd(8'h01); cmd(8'hED); cmd(8'h0F); wait_idle;                       // VIDEO_COLORS $0123 $0FED
         colors_set = 1;
-        cmd(8'h68); cmd16(100); cmd16(vline + 6);                                                    // CURSOR_POS: a few lines below the video
+        // CURSOR_POS: a few lines below the video.  vline is read at the same phase of the line in every run (100 clocks after
+        // an hsync): the commands before take a clock or two more or less in the netlist, and read just at the hsync it could
+        // be one line off, the cursor one line up or down, and the checksum of the pins would differ for nothing.
+        @(negedge vga_hsync); idle_clks(100);
+        cmd(8'h68); cmd16(100); cmd16(vline + 6);
         cmd(8'h6A); cmd(8'h01); wait_idle;
         brd(5'h15, v); expect8("CUR_CTRL", v, 8'h01);
         brd(5'h16, v); expect8("CUR_X_L", v, 100);

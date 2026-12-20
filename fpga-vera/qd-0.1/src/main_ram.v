@@ -90,6 +90,13 @@ module main_ram(
 
     initial begin: INIT
         integer i;
+`ifdef QD_ZERO_VRAM
+        // test/gatelevel.sh: the same memory the netlist starts with (zeros), so the first frame is the same too
+        for (i=0; i<16384; i=i+1) begin
+            blk10[i] = 32'h0;
+            blk32[i] = 32'h0;
+        end
+`else
         for (i=0; i<16384; i=i+1) begin
             blk10[i] = i;
             blk32[i] = i;
@@ -101,6 +108,7 @@ module main_ram(
         // blk10[3] = 32'h03FFFCFF;
 
         blk10['h1000] = 32'h12345678;
+`endif
     end
 
 `else
