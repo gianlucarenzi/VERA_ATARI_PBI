@@ -49,6 +49,7 @@ enum { OP_NOP = 0, OP_INIT_PORT, OP_SET_ORIGIN, OP_CLIP_RECT, OP_CLIP_RECTS, OP_
        OP_FRAME_POLY = 0x28, OP_PAINT_POLY, OP_ERASE_POLY, OP_INVERT_POLY, OP_FILL_POLY,
        OP_TEXT_FONT = 0x30, OP_TEXT_FACE, OP_TEXT_MODE, OP_DRAW_CHAR, OP_DRAW_STRING, OP_CHAR_WIDTH, OP_STRING_WIDTH, OP_FONT_INFO, OP_TEXT_BOX,
        OP_FRAME_ARC = 0x50, OP_PAINT_ARC, OP_ERASE_ARC, OP_INVERT_ARC, OP_FILL_ARC,
+       OP_FRAME_RGN = 0x58, OP_PAINT_RGN, OP_ERASE_RGN, OP_INVERT_RGN, OP_FILL_RGN, OP_PT_IN_RGN,
        OP_SECT_RECT = 0x40, OP_UNION_RECT, OP_PT_IN_RECT, OP_EMPTY_RECT, OP_EQUAL_RECT, OP_SUBTRACT_RECT, OP_OFFSET_RECT, OP_INSET_RECT,
        OP_REC_BEGIN = 0x70, OP_REC_END, OP_EXEC_LIST,
        OP_SYNC = 0x7E, OP_ECHO = 0x7F };
@@ -181,6 +182,43 @@ static void c_rect(int kind)
     default: rand_pat(&p); qd_fill_rect(&r, &p); put8(OP_FILL_RECT); putrect(&r); for (i = 0; i < 8; i++) put8(p.p[i]); break;
     }
     note("RECT kind %d %d %d %d %d\n", kind, r.top, r.left, r.bottom, r.right);
+}
+static void gen_rgn(void)
+{
+    Rect rs[16];
+    Pattern pat;
+    int op = rr(0, 5), n, i;
+    short h, v;
+    if (rr(0, 2) == 0) {
+        switch (rr(0, 7)) {
+        case 0: c_pen_size(); break; case 1: c_pen_pat(); break; case 2: c_pen_mode(); break;
+        case 3: c_back_pat(); break; case 4: c_pen_normal(); break; case 5: c_clip_rect(); break;
+        case 6: c_clip_rects(); break; default: c_set_origin(); break;
+        }
+    }
+    n = rr(0, 5);
+    if (rr(0, 9) == 0) n = rr(6, 16);
+    for (i = 0; i < n; i++) { rand_rect(&rs[i], 1); if (rr(0, 4) == 0) rs[i] = rs[i > 0 ? rr(0, i - 1) : 0]; }   /* the same rectangle again now and then: the overlap is drawn twice */
+    rand_pat(&pat);
+    if (op == 0) qd_frame_rgn(rs, n);
+    else if (op == 1) qd_paint_rgn(rs, n);
+    else if (op == 2) qd_erase_rgn(rs, n);
+    else if (op == 3) qd_invert_rgn(rs, n);
+    else if (op == 4) qd_fill_rgn(&pat, rs, n);
+    else {
+        h = rr(world.left, world.right + 1); v = rr(world.top, world.bottom + 1);
+        if (rr(0, 2) == 0 && n > 0) { h = rs[0].left + rr(-1, 1); v = rs[0].top + rr(-1, 1); }
+        expect[elen++] = qd_pt_in_rgn(h, v, rs, n);
+        put8(OP_PT_IN_RGN); put16(h); put16(v); put8(n);
+        for (i = 0; i < n; i++) putrect(&rs[i]);
+        note("RGN 5 h %d v %d n %d\n", h, v, n);
+        return;
+    }
+    put8(OP_FRAME_RGN + op);
+    if (op == 4) for (i = 0; i < 8; i++) put8(pat.p[i]);
+    put8(n);
+    for (i = 0; i < n; i++) putrect(&rs[i]);
+    note("RGN %d n %d\n", op, n);
 }
 static void c_get_pixel(void)
 {
@@ -612,7 +650,7 @@ static void random_command(int groups)
 {
     for (;;) {
         int k = rr(0, 99);
-        if (k < 35 && (groups & G_RECT)) { c_rect(rr(0, 4)); return; }
+        if (k < 35 && (groups & G_RECT)) { if (rr(0, 3) == 0) gen_rgn(); else c_rect(rr(0, 4)); return; }
         if (k < 45 && (groups & G_STATE)) {
             switch (rr(0, 8)) {
             case 0: c_pen_size(); break; case 1: c_pen_mode(); break; case 2: c_pen_pat(); break;

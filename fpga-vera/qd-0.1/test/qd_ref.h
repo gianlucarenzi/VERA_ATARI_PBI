@@ -198,6 +198,19 @@ static void qd_frame_rect(const Rect *r)
     qd_set_rect(&t, r->right - pw, r->top + ph, r->right, r->bottom - ph); qd_paint_local(&t, &thePort->pnPat, thePort->pnMode);
 }
 
+/* ---- simplified regions: a list of rectangles in the command stream ---- */
+static void qd_frame_rgn(const Rect *rs, int n) { int i; for (i = 0; i < n; ++i) qd_frame_rect(&rs[i]); }
+static void qd_paint_rgn(const Rect *rs, int n) { int i; for (i = 0; i < n; ++i) qd_paint_rect(&rs[i]); }
+static void qd_erase_rgn(const Rect *rs, int n) { int i; for (i = 0; i < n; ++i) qd_erase_rect(&rs[i]); }
+static void qd_invert_rgn(const Rect *rs, int n) { int i; for (i = 0; i < n; ++i) qd_invert_rect(&rs[i]); }
+static void qd_fill_rgn(const Pattern *pat, const Rect *rs, int n) { int i; for (i = 0; i < n; ++i) qd_paint_local(&rs[i], pat, QD_COPY); }
+static int qd_pt_in_rgn(short h, short v, const Rect *rs, int n)
+{
+    int i;
+    for (i = 0; i < n; ++i) if (qd_pt_in_rect(h, v, &rs[i])) return 1;
+    return 0;
+}
+
 /* ---- round rectangles and ovals (draw.c) ---- */
 static int ell_inset(int ow, int oh, int k)
 {

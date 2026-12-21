@@ -224,6 +224,23 @@ An arc is drawn as the polygon of the points of the ellipse every 6 degrees (the
 a radius up to 320). **A whole ellipse (`|arc| >= 360`) of at most 255 x 255 pixels, for any command but `FILL_ARC`, is
 exactly the oval of `FRAME_OVAL` / `PAINT_OVAL` / `ERASE_OVAL` / `INVERT_OVAL`.**
 
+### Regions (simplified)
+
+A simplified region is a list of rectangles in the command stream (`n8`, then `n` rectangles `Rect`, up to 255; no
+storage in the engine and no `OpenRgn` / `CloseRgn`). Each rectangle is drawn in order as its own rectangle command
+would be, clipped to the clip of the port and the bounds; two rectangles that overlap are drawn twice (with
+`INVERT_RGN` the overlap is inverted twice). `PT_IN_RGN` tests a point against the list (half-open rectangles, as
+`PT_IN_RECT`).
+
+| Op | Name | Parameters | Notes |
+|---|---|---|---|
+| $58 | FRAME_RGN | n8, n Rect | frames each rectangle with the pen (as `FRAME_RECT`) |
+| $59 | PAINT_RGN | n8, n Rect | paints each rectangle with the pen pattern and mode (as `PAINT_RECT`; nothing if the pen size is less than 1) |
+| $5A | ERASE_RGN | n8, n Rect | erases each rectangle with the background pattern (as `ERASE_RECT`) |
+| $5B | INVERT_RGN | n8, n Rect | inverts each rectangle (as `INVERT_RECT`) |
+| $5C | FILL_RGN | 8 pattern bytes, n8, n Rect | fills each rectangle with that pattern, COPY (as `FILL_RECT`; **the pattern comes before the rectangles**) |
+| $5D | PT_IN_RGN | h16, v16, n8, n Rect | -> 1 byte: 1 when the point is in any rectangle, else 0 |
+
 ### Text
 
 A **font** is a block in the VRAM:
@@ -393,7 +410,7 @@ the loop visits every edge on every row); they are meant for shapes that are not
 While the QDE is halted (QD_CTRL bit 0), write the address to FW_ADDR ($11, $12), then the words: low byte to
 $13, high byte to $14 (this stores it and steps the address). `tools/qdasm.py` assembles `fw/qd.s` into
 `src/qd_fw.hex`, which is also what the bitstream starts with. Then write QD_CTRL = 2 (RESTART). The program
-memory holds 4096 words; the supplied firmware uses 3955.
+memory holds 4096 words; the supplied firmware uses 4058.
 
 ## Verification
 

@@ -9,7 +9,7 @@
 La VERAQD e':
 
 * **una GPU con un insieme di istruzioni suo**: un processore a 16 bit dentro la FPGA, il **QDE** (4096 parole di programma,
-  2 clock per istruzione, circa 0,1 us a 25 MHz), con un assemblatore (`tools/qdasm.py`) e un firmware di 3955 parole che *e'*
+  2 clock per istruzione, circa 0,1 us a 25 MHz), con un assemblatore (`tools/qdasm.py`) e un firmware di 4058 parole che *e'*
   QuickDraw. Le funzioni sono programma, non logica cablata: se ne aggiungono senza cambiare la scheda;
 * **un motore QuickDraw**: la CPU scrive i comandi, un flusso di byte come le chiamate del Macintosh, in **un solo registro** (`$0D`) e la
   GPU tiene la porta grafica (bitmap, clip a 8 rettangoli, penna, pattern, modi, font), misura testo e rettangoli e risponde;
@@ -147,7 +147,7 @@ deve stare. Una macchina a stati cablata per ogni funzione fissa l'elenco il gio
 funzione in piu' costa celle che non ci sono (il blitter da solo ne usa 1100). Per questo il motore e' un
 **processore piccolo con il programma in RAM** (EBR di 4096 parole):
 
-* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 3955 parole su 4096), non logica: aggiungerne una non
+* le funzioni QuickDraw sono **firmware** (`fw/*.s`, 4058 parole su 4096), non logica: aggiungerne una non
   costa area e non richiede una nuova sintesi, basta caricare un programma piu' lungo dal bus
   (`$11-$14`) o ricompilare `src/qd_fw.hex`;
 * quello che l'RTL fissa davvero e' poco: le **primitive** (blitter a 1 bpp con 16 ROP, linee, pattern 8x8),
@@ -258,14 +258,14 @@ QuickDraw di OpenGEOS. Rispetto al QuickDraw del Macintosh:
 | Cursore: forma, posizione, visibilita' (in hardware) | fatto |
 | Archi: Frame / Paint / Erase / Invert / FillArc | fatto (livello 2): poligono dei punti dell'ellisse ogni 6 gradi; un'ellisse intera fino a 255 x 255 e' esattamente l'ovale. AngleFromSlope, PtToAngle: **non fatto** |
 | Poligoni: Frame / Paint / Erase / Invert / FillPoly | fatto (livello 2): fino a 125 vertici, riempimento pari-dispari, passato nel flusso (non c'e' OpenPoly / OffsetPoly: il poligono lo costruisce chi scrive il comando) |
-| Regioni (OpenRgn, UnionRgn, PaintRgn, PtInRgn ...) | **non fatto** (la lista di 8 rettangoli di clip le sostituisce, come in OpenGEOS) |
+| Regioni (OpenRgn, UnionRgn, PaintRgn, PtInRgn ...) | **semplificate** (2026-12-21): una regione e' una lista di rettangoli nel flusso (fino a 255, nessuna memoria): `FRAME_RGN`, `PAINT_RGN`, `ERASE_RGN`, `INVERT_RGN`, `FILL_RGN`, `PT_IN_RGN`; i rettangoli si disegnano in ordine (sovrapposti si ridisegnano). `OpenRgn`/`CloseRgn`, unione/intersezione/differenza e regioni salvate: **non fatto** |
 | CopyMask | fatto (livello 2): quattro copie del blitter in strisce del buffer da 2 KB |
 | Ridimensionamento in CopyBits, SeedFill, CalcMask | **non fatto** |
 | GetFontInfo | fatto (livello 2): ascent, descent, larghezza massima, leading 0 |
 | Stili di testo ombra, contorno, condensato, esteso; TextSize in scala | **non fatto** |
 | Immagini (OpenPicture, ClosePicture, DrawPicture) | fatto (2026-12-20): `REC_BEGIN` / `REC_END` scrivono nella VRAM i comandi che il motore prende dal FIFO (e li esegue), `EXEC_LIST` li riesegue leggendoli dalla VRAM. **Senza traslazione ne' scala** (la lista disegna dove e' stata registrata); un `EXEC_LIST` dentro una lista e' un salto |
 
-Il firmware occupa 3955 parole su 4096: ne rimangono 141 (le immagini sono costate 26 parole, e un po' di RTL; TEXT_BOX 327, con la cornice in comune con FRAME_RECT). Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
+Il firmware occupa 4058 parole su 4096: ne rimangono 38 (le immagini sono costate 26 parole, e un po' di RTL; TEXT_BOX 327, con la cornice in comune con FRAME_RECT; le regioni semplificate 103). Il livello 2 e' costato 805 parole (poligoni e archi 545, di cui 91 della
 tavola del seno; CopyMask 235; GetFontInfo 25). Le regioni complete (liste di scanline con unione, intersezione,
 differenza) non ci stanno insieme al resto; stili di testo e ridimensionamento ci starebbero in parte.
 

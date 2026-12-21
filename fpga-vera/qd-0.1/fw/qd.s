@@ -9,6 +9,7 @@
 .include "qd_shape.s"
 .include "qd_util.s"
 .include "qd_poly.s"
+.include "qd_rgn.s"
 .include "qd_cmask.s"
 .include "qd_sys.s"
 .include "qd_pic.s"
@@ -30,7 +31,7 @@ optab:
         .word h_sect_rect, h_union_rect, h_pt_in_rect, h_empty_rect, h_equal_rect, h_subtract_rect, h_offset_rect, h_inset_rect   ; 40-47
         .word main, main, main, main, main, main, main, main              ; 48-4F
         .word h_frame_arc, h_paint_arc, h_erase_arc, h_invert_arc, h_fill_arc, main, main, main   ; 50-57
-        .word main, main, main, main, main, main, main, main              ; 58-5F
+        .word h_frame_rgn, h_paint_rgn, h_erase_rgn, h_invert_rgn, h_fill_rgn, h_pt_in_rgn, main, main   ; 58-5F
         .word main, main, main, main, main, main, main, main              ; 60-67
         .word h_cursor_pos, h_cursor_shape, h_cursor_show, h_video_colors, h_video_base, h_video_enable, h_irq, h_get_version   ; 68-6F
         .word h_rec_begin, h_rec_end, h_exec_list, main, main, main, main, main   ; 70-77
