@@ -1,0 +1,786 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\usepackage{graphicx}
+\makeatletter
+\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+\makeatother
+% Scale images if necessary, so that they will not overflow the page
+% margins by default, and it is still possible to overwrite the defaults
+% using explicit options in \includegraphics[width, height, ...]{}
+\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
+% Set default figure placement to htbp
+\makeatletter
+\def\fps@figure{htbp}
+\makeatother
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\author{}
+\date{}
+
+\begin{document}
+
+\section{qd - VERAQD}\label{qd---veraqd}
+
+\begin{quote}
+\textbf{La VERAQD e\textquotesingle{} una GPU a istruzioni, fatta per il
+lavoro grafico a finestre a 1 bit.} Non e\textquotesingle{} una scheda
+video con layer, sprite e palette: ha \textbf{un solo mestiere}, far
+disegnare a un \textbf{6502} (Atari con la scheda PBI, C64, Apple II) un
+ambiente grafico a finestre in bianco e nero, 640x480 a 1 bit, come
+\textbf{OpenGEOS, GEOS o il QuickDraw del System 7}. La CPU non disegna
+pixel: \textbf{spedisce primitive}, un comando alla volta (un rettangolo
+sono 9 byte), e la GPU le esegue mentre il 6502 prosegue il programma.
+\end{quote}
+
+La VERAQD e\textquotesingle:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{una GPU con un insieme di istruzioni suo}: un processore a 16
+  bit dentro la FPGA, il \textbf{QDE} (4096 parole di programma, 2 clock
+  per istruzione, circa 0,1 us a 25 MHz), con un assemblatore
+  (\texttt{tools/qdasm.py}) e un firmware di 4058 parole che
+  \emph{e\textquotesingle{}} QuickDraw. Le funzioni sono programma, non
+  logica cablata: se ne aggiungono senza cambiare la scheda;
+\item
+  \textbf{un motore QuickDraw}: la CPU scrive i comandi, un flusso di
+  byte come le chiamate del Macintosh, in \textbf{un solo registro}
+  (\texttt{\$0D}) e la GPU tiene la porta grafica (bitmap, clip a 8
+  rettangoli, penna, pattern, modi, font), misura testo e rettangoli e
+  risponde;
+\item
+  \textbf{le primitive di un desktop}: rettangoli (riempi, cancella,
+  inverti, cornice, pattern), rettangoli arrotondati, ovali, archi,
+  poligoni, linee, testo (grassetto, corsivo, sottolineato),
+  \texttt{CopyBits} e \texttt{CopyMask}, \texttt{ScrollRect} e
+  \texttt{MoveRect}, porte grafiche salvabili, utility sui rettangoli,
+  \textbf{cursore hardware 16x16 con maschera}, e le \textbf{immagini}
+  (come le Picture di QuickDraw: una finestra si registra una volta
+  nella VRAM e si ridisegna con \emph{un} comando, \texttt{EXEC\_LIST});
+\item
+  \textbf{un blitter a 1 bit} (16 ROP, linee, pattern 8x8) con 128 KB di
+  VRAM e un video 640x480 a 1 bpp a due colori;
+\item
+  \textbf{tolto tutto il resto, di proposito} (layer, sprite, palette,
+  compositore, audio): un desktop a 1 bit non li usa, e le celle
+  liberate sono servite al motore. \textbf{Il pinout, il bus e i 32
+  registri sono quelli della VERA}: la scheda non cambia.
+\end{itemize}
+
+Perche\textquotesingle{} serve a un 6502: a 1 MHz il tempo del disegno
+e\textquotesingle{} quasi tutto della CPU che prepara i pixel. Qui il
+6502 scrive il comando e basta: una \texttt{PAINT\_RECT} costa alla GPU
+17 us (166 istruzioni) piu\textquotesingle{} il blitter, e scrivere i
+suoi 9 byte costa alla CPU piu\textquotesingle{} che eseguirla. Misurato
+in emulazione con OpenGEOS sull\textquotesingle Atari
+(\texttt{atari800\ -veraqd}, PAL): la scena di prova passa da
+\textbf{152 quadri sulla VERA con la FX cache a 22 sulla VERAQD}, e lo
+spostamento di un rettangolo 320x200 da 114 (VERA) a \textbf{1 quadro};
+il kernel diventa 12,8 KB piu\textquotesingle{} piccolo
+perche\textquotesingle{} tutto il codice di disegno della CPU sparisce.
+Quello che resta e\textquotesingle{} quasi solo il 6502 che scrive i
+comandi.
+
+\textbf{Riferimento per il programmatore} (registri, protocollo, tutti i
+comandi, formati, tempi; in inglese):
+\href{../../Documentation/VERA-QD-Programmers-Reference.md}{\texttt{Documentation/VERA-QD-Programmers-Reference.md}}.
+Questo file descrive il progetto: scelte, architettura, area, timing,
+test, cosa manca.
+
+\begin{quote}
+\textbf{Stato (2026-12-21).} Sorgenti RTL, firmware (livello 1 e 2:
+anche poligoni, archi, CopyMask, GetFontInfo), assemblatore, modello di
+riferimento e test sono scritti e passano in simulazione. Sintesi con
+Yosys 0.52 + nextpnr 0.7 \textbf{con le immagini: 4432 LC su 5280
+(83\%), 23 EBR su 30, 1 DSP, 4 SPRAM; nextpnr chiude il clock di 25,000
+MHz (28,41 MHz con il seme 4 di \texttt{build.sh}: +14 \%) e si scrive
+\texttt{out/qd.bin}} (gli altri semi non sono stati riprovati per la
+0.2; prima delle immagini 4114 LC e 32,6 MHz: vedi "Area e timing"). Il
+margine misurato supera il 12 \% (28 MHz) che si chiedeva
+all\textquotesingle inizio; per decisione dell\textquotesingle utente
+basta comunque chiudere i 25 MHz. La netlist dopo la sintesi
+e\textquotesingle{} simulata con \texttt{test/gatelevel.sh} (vedi
+"Test"): \textbf{stesse letture dal bus e stessi pin VGA
+dell\textquotesingle RTL} (2026-12-21, netlist di Yosys con i modelli di
+celle; non e\textquotesingle{} il piazzamento di nextpnr).
+\textbf{Niente e\textquotesingle{} ancora girato su una scheda.} Emulata
+in atari800, VICE e a2emu (\texttt{-veraqd}). Del "livello 2" mancano il
+ridimensionamento in CopyBits e gli stili di testo; le regioni sono
+semplificate: vedi "Cosa copre" e "Cosa manca". Versione del bitstream
+0.2.0 (\texttt{\textquotesingle{}V\textquotesingle{},0,2,0}); i
+bitstream pubblicati sono in \texttt{bitstreams/}.
+\end{quote}
+
+\subsection{Esempi}\label{esempi}
+
+\subsubsection{Un comando, dalla 6502}\label{un-comando-dalla-6502}
+
+Un comando e\textquotesingle{} un codice operativo e i suoi parametri,
+scritti uno dopo l\textquotesingle altro nel registro \texttt{QD\_FIFO}
+(\texttt{\$0D} della scheda: \texttt{\$D10D} sull\textquotesingle Atari
+PBI, \texttt{\$DF0D} sul C64 con la scheda a \texttt{\$DF00},
+\texttt{\$C40D} sull\textquotesingle Apple II con la scheda nello slot
+4). \texttt{QD\_FREE} (\texttt{\$0F}) dice quanti byte restano liberi
+nella coda (255 al massimo): un programma controlla quello e scrive. Un
+rettangolo nero, dall\textquotesingle angolo (20, 10) al (100, 50):
+
+\begin{verbatim}
+        ldx #0
+next:   ldy $D10F          ; QD_FREE: byte liberi nella coda
+        beq next
+        lda cmd,x
+        sta $D10D          ; QD_FIFO: un byte del flusso
+        inx
+        cpx #9
+        bne next
+        rts                ; la 6502 e' gia' libera: il disegno lo fa la GPU
+cmd:    .byte $11          ; PAINT_RECT
+        .word 10, 20, 50, 100    ; top, left, bottom, right (16 bit, byte basso per primo)
+\end{verbatim}
+
+I nove byte sono \texttt{11\ 0A\ 00\ 14\ 00\ 32\ 00\ 64\ 00}. Altri
+comandi ricevono una risposta: \texttt{GET\_PIXEL} (\texttt{\$1F},
+\texttt{h16}, \texttt{v16}) mette un byte nella stessa porta, che si
+legge da \texttt{\$0D} quando \texttt{QD\_STATUS} (\texttt{\$0E}) ha il
+bit RESULT.
+
+\subsubsection{Una finestra}\label{una-finestra}
+
+Questi sono i comandi che un programma manda dopo
+l\textquotesingle accensione per disegnare la finestra qui sotto (in
+stile System 6: ombra, cornice, barra del titolo a righe, caselle di
+chiusura e zoom, barra di scorrimento con frecce, e dentro uno spicchio,
+un rettangolo arrotondato, una stella, un riempimento a mattoni, un
+ovale, una selezione invertita e una linea): \textbf{27 comandi, 274
+byte}. Dopo l\textquotesingle accensione la GPU ha gia\textquotesingle{}
+dipinto il desktop grigio e ha una porta grafica sullo schermo; la scena
+parte da li\textquotesingle. Il listato e\textquotesingle{} generato da
+\texttt{tools/qd\_demo.py}, che scrive anche i byte;
+\texttt{test/qd\_demo.sh} li esegue \textbf{sul firmware del bitstream}
+(il simulatore del processore, uguale all\textquotesingle RTL istruzione
+per istruzione) e salva lo schermo che ne esce.
+
+\includegraphics{doc/veraqd-demo.png}
+
+\begin{verbatim}
+PAINT_RECT  shadow                     11 38 00 48 00 14 01 9C 01
+ERASE_RECT  body                       12 30 00 40 00 0C 01 94 01
+FRAME_RECT  frame                      10 30 00 40 00 0C 01 94 01
+FILL_RECT   title bar stripes          14 31 00 41 00 43 00 93 01 FF 00 FF 00 FF 00 FF 00
+ERASE_RECT  close box                  12 34 00 48 00 40 00 54 00
+FRAME_RECT  close box                  10 34 00 48 00 40 00 54 00
+ERASE_RECT  zoom box                   12 34 00 80 01 40 00 8C 01
+FRAME_RECT  zoom box                   10 34 00 80 01 40 00 8C 01
+FRAME_RECT  zoom box, inner            10 37 00 83 01 3D 00 89 01
+MOVE_TO     under the title bar        0A 41 00 43 00
+LINE_TO                                1D 93 01 43 00
+FRAME_RECT  scroll bar                 10 44 00 83 01 0C 01 94 01
+FILL_RECT   track                      14 54 00 84 01 FC 00 93 01 AA 55 AA 55 AA 55 AA 55
+PAINT_POLY  arrow up                   29 03 8B 01 48 00 86 01 50 00 90 01 50 00
+PAINT_POLY  arrow down                 29 03 8B 01 06 01 86 01 FE 00 90 01 FE 00
+FRAME_OVAL                             19 54 00 54 00 A4 00 A4 00
+PAINT_ARC   a quarter (0 up, clockwise) 51 54 00 54 00 A4 00 A4 00 00 00 5A 00
+PEN_SIZE    2 x 2                      05 02 00 02 00
+FRAME_ROUNDRECT                        15 54 00 B8 00 A4 00 30 01 10 10
+PEN_NORMAL                             09
+PAINT_ROUNDRECT                        16 68 00 CC 00 90 00 1C 01 0C 0C
+FRAME_POLY  a five-point star          28 06 5A 01 56 00 70 01 9B 00 36 01 70 00 7E 01 70 00 44 01 9B 00 5A 01 56 00
+FILL_RECT   a brick pattern            14 B8 00 54 00 F4 00 E0 00 FF 80 80 80 FF 08 08 08
+PAINT_OVAL                             1A BE 00 FA 00 EE 00 4A 01
+INVERT_RECT a selection                13 C8 00 96 00 E6 00 22 01
+MOVE_TO     a line                     0A F0 00 EC 00
+LINE_TO                                1D 68 01 B4 00
+\end{verbatim}
+
+La scena costa al QDE circa 112.000 istruzioni con il desktop (circa 0,1
+us l\textquotesingle una, il blitter a parte): \texttt{FRAME\_OVAL},
+\texttt{PAINT\_ARC}, i poligoni e le linee sono quasi tutto,
+perche\textquotesingle{} si disegnano riga per riga.
+
+\subsubsection{Ridisegnare con un
+comando}\label{ridisegnare-con-un-comando}
+
+Una finestra ricomposta spesso (perche\textquotesingle{}
+un\textquotesingle altra le e\textquotesingle{} passata sopra) non deve
+essere rimandata byte per byte: si \textbf{registra} una volta nella
+VRAM e si rilancia. OpenGEOS lo fa per ogni finestra:
+
+\begin{verbatim}
+REC_BEGIN  70 00 FC 01 00 04    ; registra a $1FC00, spazio per 1024 byte (i comandi vengono eseguiti e anche scritti li')
+   ... i 27 comandi della finestra ...
+REC_END    71                   ; risponde con la lunghezza (2 byte): 274; 0 se non ci stava
+...
+EXEC_LIST  72 00 FC 01 12 01    ; la stessa finestra, ridisegnata con 6 byte (lista a $1FC00, 274 = $0112 byte)
+\end{verbatim}
+
+\subsubsection{Schermate: OpenGEOS sull\textquotesingle Atari con la
+VERAQD}\label{schermate-opengeos-sullatari-con-la-veraqd}
+
+Sono le immagini della finestra \texttt{VERAQD\ {[}A8{]}} di atari800
+(\texttt{-veraqd}, XL/XE PAL, il kernel di OpenGEOS con il Window e il
+Menu Manager e il modello di emulazione del motore di questo bitstream:
+lo stesso \texttt{veraqd.c} che esegue il firmware, istruzione per
+istruzione). \textbf{Tutto quello che si vede lo disegna la GPU}: la
+6502 manda i comandi (\texttt{src/qd/qdq6502.s} di OpenGEOS
+e\textquotesingle{} l\textquotesingle unico file di disegno
+dell\textquotesingle Atari) e per ridisegnare le finestre coperte
+rilancia le immagini registrate. Sono prese da OpenGEOS con
+\texttt{tests/app\_check.sh\ atari\ -} e \texttt{atari\ SYSINFO.APP} /
+\texttt{WIDGETS.APP} (le applicazioni si caricano dalla scheda microSD).
+Non sono foto di una scheda: \textbf{la VERAQD non e\textquotesingle{}
+ancora stata provata su una scheda reale}.
+
+\includegraphics{doc/veraqd-opengeos-desktop.png}
+
+\includegraphics{doc/veraqd-opengeos-sysinfo.png}
+
+\includegraphics{doc/veraqd-opengeos-widgets.png}
+
+\subsection{Regola d\textquotesingle oro: l\textquotesingle hardware non
+cambia}\label{regola-doro-lhardware-non-cambia}
+
+Stesso pinout, stessi 32 registri, stesso quarzo a 25 MHz (il PLL non
+e\textquotesingle{} usato), SPI verso la SD invariata, pin audio
+pilotati a silenzio come nella versione blit. \texttt{vera\_module.pcf}
+assegna ogni porta allo stesso pin del \texttt{.pdc} originale e
+\texttt{top} ha le stesse 19 porte: \texttt{check\_pins.py} lo verifica
+a ogni build e a ogni test.
+
+\subsection{La scelta: un motore programmabile, non una macchina a
+stati}\label{la-scelta-un-motore-programmabile-non-una-macchina-a-stati}
+
+La richiesta era di avere \textbf{tutte} le funzioni QuickDraw
+possibili, perche\textquotesingle{} una volta fatto
+l\textquotesingle hardware ci si deve stare. Una macchina a stati
+cablata per ogni funzione fissa l\textquotesingle elenco il giorno in
+cui si sintetizza, e ogni funzione in piu\textquotesingle{} costa celle
+che non ci sono (il blitter da solo ne usa 1100). Per questo il motore
+e\textquotesingle{} un \textbf{processore piccolo con il programma in
+RAM} (EBR di 4096 parole):
+
+\begin{itemize}
+\tightlist
+\item
+  le funzioni QuickDraw sono \textbf{firmware} (\texttt{fw/*.s}, 4058
+  parole su 4096), non logica: aggiungerne una non costa area e non
+  richiede una nuova sintesi, basta caricare un programma
+  piu\textquotesingle{} lungo dal bus (\texttt{\$11-\$14}) o ricompilare
+  \texttt{src/qd\_fw.hex};
+\item
+  quello che l\textquotesingle RTL fissa davvero e\textquotesingle{}
+  poco: le \textbf{primitive} (blitter a 1 bpp con 16 ROP, linee,
+  pattern 8x8), il formato dei registri, la dimensione delle code
+  (512+512 byte), la memoria programmi (4096 parole) e dati (512
+  parole), il cursore 16x16, i 128 KB di VRAM;
+\item
+  si paga in velocita\textquotesingle: 2 clock per istruzione (media 2,5
+  con le attese), cioe\textquotesingle{} circa 0,1 us per istruzione a
+  25 MHz. Una \texttt{PAINT\_RECT} costa 166 istruzioni (17 us)
+  piu\textquotesingle{} il blitter; una \texttt{DRAW\_STRING} di 20
+  caratteri circa 0,65 ms. E\textquotesingle{} comunque molto meno del
+  tempo che una 6502 a 1 MHz impiega per scrivere il comando.
+\end{itemize}
+
+\subsection{Architettura}\label{architettura}
+
+\includegraphics{doc/qd-arch.png}
+
+File di \texttt{src/}:
+
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+File & Cosa fa \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{top.v} & Cattura del bus (stessi registri di pipeline), POR,
+registri \texttt{\$00-\$0C}, \texttt{\$1E-\$1F}, IRQ, SPI, WARMBOOT.
+Istanzia \texttt{qde\_sys}, \texttt{mono\_video}, \texttt{vram\_if},
+\texttt{addr\_data} \\
+\texttt{qde\_core.v} & Il processore. Due clock per istruzione:
+\textbf{D} legge gli operandi e predecodifica (selezione del risultato,
+controlli dell\textquotesingle addizionatore, condizione di salto,
+indirizzi), \textbf{X} esegue con un AND-OR piatto. Registri, memoria
+dati, stack e memoria programmi in EBR; moltiplicatore 16x16 nel DSP \\
+\texttt{qde\_sys.v} & Code comandi e risposte, caricamento del firmware,
+unita\textquotesingle{} I/O (FSM con ack registrato),
+unita\textquotesingle{} VRAM, finestra del blitter condivisa (CPU se il
+QDE e\textquotesingle{} fermo), registri cursore / colori / base, idle e
+IRQ \\
+\texttt{mono\_video.v} & Video VGA 640x480@60 a 1 bpp: una parola da 32
+bit per volta dalla VRAM (nessun line buffer), cursore 16x16 con
+maschera, due colori a 12 bit \\
+\texttt{blitter.v}, \texttt{vram\_if.v}, \texttt{main\_ram.v},
+\texttt{addr\_data.v}, \texttt{spi/spictrl.v}, \texttt{i2s\_idle.v},
+\texttt{reset\_sync.v} & Invariati \\
+\end{longtable}
+
+\subsubsection{Il QDE}\label{il-qde}
+
+16 registri da 16 bit, flag Z N C V, memoria programmi 4096 x 16,
+memoria dati 512 x 16 (i primi 256 raggiungibili con
+\texttt{LDA}/\texttt{STA}), stack di chiamate a 8 livelli,
+moltiplicatore 16x16 con la parte alta in \texttt{MH}. Istruzioni a 16
+bit:
+
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+Op & Istruzione \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+0 & ALU, \texttt{fn} in bit 3:0: MOV ADD ADC SUB SBC AND OR XOR CMP TST
+MINS MAXS MUL MFH NEG NOT (\texttt{rd}, \texttt{ra}) \\
+1 & Shift: SHL SHR SAR (per registro o immediato a 4 bit), SWAP SEXT
+ZEXT RRC RLC \\
+2 3 & LDI rd,\#imm8 (senza segno) / LUI rd,\#imm8 (byte alto) \\
+4 5 6 & ADDI / CMPI (imm8 con segno) / ANDI \\
+7 8 & LD / ST \texttt{rd,{[}ra+off4{]}} \\
+9 & Bcc (condizione in \texttt{rd}, offset con segno di 8 bit, +-127
+parole) \\
+A B & JMP / CALL (indirizzo a 12 bit) \\
+C & IN / OUT (bit 7 uscita, bit 6 "wide" = 2 byte, porta in 5:0) \\
+D & RET, JR, LDP (legge una parola dalla memoria programmi), CALLR \\
+E F & LDA / STA (indirizzo assoluto a 8 bit) \\
+\end{longtable}
+
+Porte (il mondo esterno del firmware):
+
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+IN & & OUT & \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+0 GETB & un byte del flusso (wide: due, basso prima); aspetta se la coda
+e\textquotesingle{} vuota & 0 PUTB & un byte di risposta (wide: due) \\
+1 GETC & come GETB, ma qui il motore e\textquotesingle{} "a riposo"
+(BUSY=0) & 1 VAL, 2 VAH & indirizzo VRAM (bit 15:0; bit 16 e passo
+0/+1/-1/+2) \\
+2 FCNT & byte nella coda & 3 VWR & scrive un byte nella VRAM, poi il
+passo \\
+3 VRD & legge un byte della VRAM, poi il passo & 4 BIDX, 5 BDAT & indice
+e dato dei registri del blitter \\
+4 BSTAT & stato del blitter (bit 7 BUSY) & 6 BGO & bit 0 avvia il
+blitter (aspetta che parta) \\
+5 SCAN & la riga video & 7 IRQ & alza ISR bit 3 \\
+6 VERS & versione dell\textquotesingle interfaccia & 8-11 & CURX CURY
+CURP CURC \\
+& & 12-15 & COL0 COL1 VCTL FBASE \\
+\end{longtable}
+
+\texttt{tools/qdasm.py} e\textquotesingle{}
+l\textquotesingle assemblatore (macro, \texttt{.include}, espressioni,
+salti lunghi \texttt{JEQ}...); la tabella delle istruzioni
+e\textquotesingle{} la stessa di \texttt{src/qde\_core.v} e di
+\texttt{test/qde\_iss.h} (il simulatore a livello di istruzione).
+
+\subsubsection{Il firmware}\label{il-firmware}
+
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+File & Contenuto \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{qd.s} & Inclusioni e tabella di salto di 128 comandi \\
+\texttt{qd\_defs.s} & Mappa della memoria dati (porta, clip, pattern,
+font, variabili di copia e linee), macro \\
+\texttt{qd\_core.s} & Reset (con la scrivania grigia), ciclo principale,
+porta (INIT / SET / SAVE\_PORT, origine, clip, penna), SYNC / ECHO \\
+\texttt{qd\_rect.s} & \texttt{paint\_local} (clip + pattern + blitter),
+rettangoli, FRAME, GET\_PIXEL \\
+\texttt{qd\_line.s} & Linee: veloce con il blitter, generica a passi di
+penna \\
+\texttt{qd\_copy.s} & COPY\_BITS (anche da RAM), SCROLL, MOVE, ordine di
+copia con sovrapposizione \\
+\texttt{qd\_text.s} & Font, larghezze, DRAW\_CHAR / DRAW\_STRING con
+grassetto, corsivo, sottolineato \\
+\texttt{qd\_shape.s} & Ovali e rettangoli arrotondati (tabelle dei bordi
+come in OpenGEOS) \\
+\texttt{qd\_util.s} & SECT, UNION, PT\_IN, EMPTY, EQUAL, SUBTRACT,
+OFFSET, INSET \\
+\texttt{qd\_poly.s} & Poligoni (scanline pari-dispari) e archi (punti
+dell\textquotesingle ellisse con tavola del seno) \\
+\texttt{qd\_cmask.s} & COPY\_MASK \\
+\texttt{qd\_sys.s} & Cursore, colori, base video, abilitazione, IRQ,
+versione \\
+\end{longtable}
+
+\subsection{Cosa copre}\label{cosa-copre}
+
+Tutte le funzioni dichiarate da \texttt{OpenGEOS/inc/og\_qd.h} (e quelle
+che OpenGEOS usa davvero: vedi \texttt{docs/QDPROFILE.md} di OpenGEOS)
+sono comandi, e il firmware e\textquotesingle{} verificato contro un
+porting in C del QuickDraw di OpenGEOS. Rispetto al QuickDraw del
+Macintosh:
+
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+Famiglia Macintosh & Stato \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Rettangoli: Frame / Paint / Erase / Invert / Fill & fatto \\
+Rettangoli arrotondati e ovali: Frame / Paint / Erase / Invert & fatto
+(Fill con pattern: si imposta PenPat) \\
+Linee, Move / MoveTo / Line / LineTo, PenSize / PenMode / PenPat /
+PenNormal / BackPat & fatto \\
+Porte: SetPort, SetOrigin, ClipRect (e lista di 8 rettangoli), InitPort
+& fatto (porte salvabili nella VRAM) \\
+Rettangoli e punti: SectRect, UnionRect, PtInRect, EmptyRect, EqualRect,
+OffsetRect, InsetRect, SubtractRect & fatto \\
+CopyBits (modi 0-7, da VRAM o dal flusso), ScrollRect, MoveRect
+(sovrapposizione in ogni direzione) & fatto; \textbf{senza
+ridimensionamento} \\
+GetPixel & fatto \\
+Testo: TextFont, TextFace (grassetto, corsivo, sottolineato), TextMode,
+DrawChar, DrawString, CharWidth, StringWidth & fatto \\
+TextBox & fatto (2026-12-21): \texttt{TEXT\_BOX}, solo allineamento a
+sinistra; parole a capo agli spazi, ritorno a capo (13), parola lunga
+spezzata \\
+Cursore: forma, posizione, visibilita\textquotesingle{} (in hardware) &
+fatto \\
+Archi: Frame / Paint / Erase / Invert / FillArc & fatto (livello 2):
+poligono dei punti dell\textquotesingle ellisse ogni 6 gradi;
+un\textquotesingle ellisse intera fino a 255 x 255 e\textquotesingle{}
+esattamente l\textquotesingle ovale. AngleFromSlope, PtToAngle:
+\textbf{non fatto} \\
+Poligoni: Frame / Paint / Erase / Invert / FillPoly & fatto (livello 2):
+fino a 125 vertici, riempimento pari-dispari, passato nel flusso (non
+c\textquotesingle e\textquotesingle{} OpenPoly / OffsetPoly: il poligono
+lo costruisce chi scrive il comando) \\
+Regioni (OpenRgn, UnionRgn, PaintRgn, PtInRgn ...) &
+\textbf{semplificate} (2026-12-21): una regione e\textquotesingle{} una
+lista di rettangoli nel flusso (fino a 255, nessuna memoria):
+\texttt{FRAME\_RGN}, \texttt{PAINT\_RGN}, \texttt{ERASE\_RGN},
+\texttt{INVERT\_RGN}, \texttt{FILL\_RGN}, \texttt{PT\_IN\_RGN}; i
+rettangoli si disegnano in ordine (sovrapposti si ridisegnano).
+\texttt{OpenRgn}/\texttt{CloseRgn}, unione/intersezione/differenza e
+regioni salvate: \textbf{non fatto} \\
+CopyMask & fatto (livello 2): quattro copie del blitter in strisce del
+buffer da 2 KB \\
+Ridimensionamento in CopyBits, SeedFill, CalcMask & \textbf{non
+fatto} \\
+GetFontInfo & fatto (livello 2): ascent, descent, larghezza massima,
+leading 0 \\
+Stili di testo ombra, contorno, condensato, esteso; TextSize in scala &
+\textbf{non fatto} \\
+Immagini (OpenPicture, ClosePicture, DrawPicture) & fatto (2026-12-20):
+\texttt{REC\_BEGIN} / \texttt{REC\_END} scrivono nella VRAM i comandi
+che il motore prende dal FIFO (e li esegue), \texttt{EXEC\_LIST} li
+riesegue leggendoli dalla VRAM. \textbf{Senza traslazione
+ne\textquotesingle{} scala} (la lista disegna dove e\textquotesingle{}
+stata registrata); un \texttt{EXEC\_LIST} dentro una lista
+e\textquotesingle{} un salto \\
+\end{longtable}
+
+Il firmware occupa 4058 parole su 4096: ne rimangono 38 (le immagini
+sono costate 26 parole, e un po\textquotesingle{} di RTL; TEXT\_BOX 327,
+con la cornice in comune con FRAME\_RECT; le regioni semplificate 103).
+Il livello 2 e\textquotesingle{} costato 805 parole (poligoni e archi
+545, di cui 91 della tavola del seno; CopyMask 235; GetFontInfo 25). Le
+regioni complete (liste di scanline con unione, intersezione,
+differenza) non ci stanno insieme al resto; stili di testo e
+ridimensionamento ci starebbero in parte.
+
+\textbf{Immagini (2026-12-20).} Una misura di OpenGEOS
+sull\textquotesingle Atari (\texttt{tests/wmbench}, 16 ripetizioni,
+profilo per indirizzo nell\textquotesingle emulatore) ha mostrato che il
+motore lavora solo il 5,9 \% del tempo mentre un desktop viene
+ridisegnato: il limite e\textquotesingle{} la 6502 che riscrive ogni
+volta gli stessi comandi (49 \% del tempo nello strato che li manda, 24
+\% nel Window Manager, 18 \% nel runtime del C sotto le callback).
+Quello che solo il motore puo\textquotesingle{} fare e\textquotesingle{}
+\textbf{rieseguire un disegno gia\textquotesingle{} fatto senza che la
+CPU lo rimandi}: \texttt{REC\_BEGIN\ addr,\ max} (da qui in poi ogni
+byte del flusso che il motore prende dal FIFO viene scritto anche nella
+VRAM da \texttt{addr}, al piu\textquotesingle{} \texttt{max} byte; i
+comandi sono eseguiti come sempre), \texttt{REC\_END} (risponde con i
+byte scritti, o 0 se la registrazione non e\textquotesingle{} entrata in
+\texttt{max}: allora si ferma senza scrivere oltre il limite) e
+\texttt{EXEC\_LIST\ addr,\ len} (i prossimi \texttt{len} byte del flusso
+si leggono dalla VRAM a \texttt{addr} invece che dal FIFO). Il lavoro
+e\textquotesingle{} dell\textquotesingle RTL (\texttt{qde\_sys.v}:
+l\textquotesingle indirizzo e il contatore del flusso
+\texttt{sa}/\texttt{sn}, quelli della registrazione
+\texttt{ra}/\texttt{rn}/\texttt{rec}, sei porte OUT 16-21 e una IN 7;
+\texttt{GETB} e \texttt{GETC} guardano \texttt{sn}) e il firmware si
+limita a impostarli (26 parole). Non cambia nulla per la CPU: stessi 32
+registri, stesso pinout. Un comando letto dalla VRAM costa al motore 4-6
+clock in piu\textquotesingle{} per byte (un \texttt{PAINT\_RECT} da 9
+byte circa 2 us), \texttt{REC\_BEGIN} + \texttt{REC\_END} 29 istruzioni,
+\texttt{EXEC\_LIST} 16. La funzione si riconosce da
+\texttt{GET\_VERSION} bit 8. Regole e limiti nel riferimento del
+programmatore ("Pictures").
+
+I poligoni e gli archi sono lenti rispetto al resto (circa 50 us a riga:
+una divisione per ogni attraversamento, e il ciclo visita tutti i lati a
+ogni riga): un triangolo alto 150 righe costa 73000 istruzioni, circa 7
+ms. Un\textquotesingle ellisse intera passa dal codice degli ovali
+(38000 istruzioni per 200x200).
+
+\subsection{Area e timing}\label{area-e-timing}
+
+Yosys 0.52 + nextpnr 0.7 (Debian 13), \texttt{./build.sh}:
+
+\begin{longtable}[]{@{}lrr@{}}
+\toprule\noalign{}
+& blit & qd \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Celle logiche & 5142 (97\%) & \textbf{4432 (83\%)} (4114 prima delle
+immagini) \\
+EBR & 17 & 23 (memoria programmi 16, registri 2, dati 2, stack 1, code
+2) \\
+DSP & 0 & 1 (il moltiplicatore) \\
+SPRAM & 4 & 4 (la VRAM) \\
+Fmax & 31,8 MHz & \textbf{28,41 MHz} con il seme 4 di \texttt{build.sh}
+(gli altri semi non sono stati riprovati per la 0.2; 32,6 MHz prima
+delle immagini, una sola semina) \\
+\end{longtable}
+
+\textbf{Le immagini (2026-12-20) costano circa 318 LC}: il percorso
+critico e\textquotesingle{} quello del bus verso la finestra del blitter
+(\texttt{access\_addr}, a monte del multiplexer \texttt{halt\_r}), che
+con l\textquotesingle83\% di celle usate non si piazza
+piu\textquotesingle{} vicino; l\textquotesingle RTL delle immagini non
+e\textquotesingle{} sul percorso critico, ma e\textquotesingle{} la sua
+area a peggiorarlo. \textbf{Il margine di 28 MHz (+12 \%)
+e\textquotesingle{} superato dal seme 4 (28,41 MHz, +14 \%)}: resta
+pero\textquotesingle{} una sola misura, e per decisione
+dell\textquotesingle utente (2026-12-20) la condizione
+e\textquotesingle{} che il progetto chiuda il clock di \textbf{25,000
+MHz}, che chiude. Chi vuole piu\textquotesingle{} margine
+puo\textquotesingle{} togliere area
+dall\textquotesingle unita\textquotesingle{} delle immagini (un
+contatore all\textquotesingle indietro dello spazio che resta al posto
+di \texttt{rn} e del comparatore, la lunghezza calcolata dal firmware da
+\texttt{ra}; oppure registrare il confronto) e ripetere i semi con
+\texttt{tools/seeds.sh}. Il solo percorso che \texttt{icetime} (che non
+conosce i vincoli di nextpnr) dice oltre i 40 ns e\textquotesingle{}
+combinatorio dal pin \texttt{extbus\_a} al pin \texttt{extbus\_d} (la
+lettura del bus, 54,2 ns; blit 41,3): conta il tempo di accesso
+dell\textquotesingle host (centinaia di ns sull\textquotesingle Atari,
+sul C64 e sull\textquotesingle Apple II), non il clock.
+
+La versione a un solo clock per istruzione (decodifica, lettura dei
+registri, addizionatore, multiplexer del risultato e flag in 40 ns)
+chiudeva a 14 MHz e usava 5400 celle; il percorso a due fasi con
+predecodifica ha dimezzato l\textquotesingle area (i registri sono
+finiti nelle EBR) e portato il timing a 32 MHz. Il costo
+e\textquotesingle{} una istruzione ogni due clock.
+
+\subsection{Test}\label{test}
+
+\texttt{test/run.sh\ {[}pins\textbar{}i2s\textbar{}addr\textbar{}blit\textbar{}core\textbar{}fw\textbar{}desktop\textbar{}sys\textbar{}rtl\textbar{}video{]}}
+(Icarus Verilog, un compilatore C, Python; non serve la toolchain FPGA):
+
+\begin{longtable}[]{@{}ll@{}}
+\toprule\noalign{}
+Test & Cosa verifica \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{pins} & pinout e porte di \texttt{top} identici
+all\textquotesingle originale \\
+\texttt{i2s}, \texttt{addr}, \texttt{blit} & come nella versione blit
+(audio a riposo, \texttt{addr\_data}, blitter contro
+\texttt{blit\_model.c}) \\
+\texttt{core} & il QDE contro \texttt{qde\_iss.h}, programmi casuali in
+lockstep a ogni istruzione, con attese I/O casuali \\
+\texttt{fw} & il firmware sul simulatore contro \texttt{qd\_ref.h} (il
+QuickDraw di OpenGEOS portato in C): scene casuali di ogni gruppo di
+comandi, confronto della VRAM intera e delle risposte. Controllato con
+mutazioni (una condizione cambiata viene vista) e con la copertura delle
+righe del firmware (\texttt{QD\_COV}) \\
+\texttt{desktop} & dopo l\textquotesingle accensione la VRAM ha la
+scacchiera grigia e il video e\textquotesingle{} acceso \\
+\texttt{sys} & discovery, code e contatori, comandi di sistema, registri
+del cursore, halt / restart, caricamento firmware \\
+\texttt{rtl} & \textbf{il chip intero} (\texttt{top.v}) contro lo stesso
+riferimento, passando dai registri del bus: il testbench scrive i byte
+come la CPU e legge le risposte; confronto della VRAM. Lento (minuti) \\
+\texttt{gatelevel} & (script a parte: \texttt{test/gatelevel.sh})
+\textbf{il chip intero dai soli pin del bus} (\texttt{tb\_qd\_gl.v}):
+con il desktop del power-on, disegno, immagini, interrupt, cursore,
+colori e una somma di controllo dei pin VGA clock per clock, prima
+sull\textquotesingle RTL e poi sulla \textbf{netlist} del bitstream
+(\texttt{out/qd.json}, simulata con i modelli di celle di Yosys); i due
+log devono essere uguali. Lento (la netlist: quindici minuti o
+piu\textquotesingle) \\
+\texttt{video} & ogni pixel visibile di 16 frame (bitmap, cursore ai
+bordi e fuori, colori, cambio di base) contro un modello nel testbench,
+larghezza dei sincronismi, impulso di vblank. Lento (circa 10 minuti) \\
+\end{longtable}
+
+Aiuti per cercare un errore in \texttt{qd\_test} (variabili
+d\textquotesingle ambiente): \texttt{QD\_STEP=1} esegue un comando alla
+volta e dice il primo dopo il quale la VRAM del motore differisce da
+quella del riferimento; \texttt{QD\_DUMPDIR=dir} salva allora flusso e
+VRAM iniziale (\texttt{fail.cmd}, \texttt{fail.vram},
+\texttt{fail.pos}); \texttt{QD\_CHECKSRC=1} controlla che le aree
+sorgente siano uguali prima di eseguire; \texttt{QD\_COV=listato} stampa
+le righe del firmware che non sono mai girate. Le maschere di COPY\_MASK
+scritte alla generazione stanno in 0x16000-0x1AFFF e non si
+sovrappongono mai (il motore esegue dopo che l\textquotesingle intera
+scena e\textquotesingle{} stata generata); le sorgenti di COPY\_BITS
+stanno sotto 0x16000.
+
+\texttt{test/qd\_bench.c} stampa il costo in istruzioni dei comandi
+comuni sul simulatore; \texttt{test/qd\_demo.sh} esegue sul firmware il
+flusso dell\textquotesingle esempio di questo file e salva lo schermo
+(\texttt{doc/veraqd-demo.png}). Non fatto: prova su scheda.
+
+\subsection{Versioni e bitstream}\label{versioni-e-bitstream}
+
+La versione del bitstream e\textquotesingle{} in \texttt{src/top.v}
+(\texttt{VERSION\_MAJOR}, \texttt{VERSION\_MINOR},
+\texttt{VERSION\_BUILD}): DCSEL 63 legge
+\texttt{\textquotesingle{}V\textquotesingle{},\ major,\ minor,\ build}
+(\texttt{\textquotesingle{}V\textquotesingle{},0,2,0} per questa
+versione; la 0.1 leggeva
+\texttt{\textquotesingle{}V\textquotesingle{},0,1,1}). Ogni volta che il
+bitstream cambia si alza la versione in \texttt{src/top.v} e si committa
+il bitstream nuovo in \texttt{bitstreams/}, con la versione nel nome.
+\texttt{build.sh} copia da solo \texttt{out/qd.bin} in
+\texttt{bitstreams/qd-\textless{}major\textgreater{}.\textless{}minor\textgreater{}.bin}.
+
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+File & Versione & Contenuto \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{bitstreams/qd-0.1.bin} & 0.1 (discovery
+\texttt{\textquotesingle{}V\textquotesingle{},0,1,1}) & ultimo bitstream
+della 0.1, prima di TEXT\_BOX e regioni \\
+\texttt{bitstreams/qd-0.2.bin} & 0.2 (discovery
+\texttt{\textquotesingle{}V\textquotesingle{},0,2,0}) & TEXT\_BOX e
+regioni semplificate nel firmware (4058 parole) \\
+\end{longtable}
+
+\subsection{Build}\label{build}
+
+\begin{verbatim}
+./build.sh          # assembla fw/qd.s in src/qd_fw.hex, sintetizza, piazza, impacchetta: out/qd.bin e bitstreams/qd-0.2.bin
+test/run.sh         # i test veloci
+\end{verbatim}
+
+\texttt{toolchain.sh} sceglie Yosys / nextpnr (oss-cad-suite in
+\texttt{\textasciitilde{}/oss-cad-suite} se
+c\textquotesingle e\textquotesingle{} , altrimenti quelli di sistema:
+Debian 13 qui, Debian 11 in ufficio). \texttt{build.sh} non scrive il
+\texttt{.bin} se la verifica dei pin fallisce, se nextpnr non chiude i
+25 MHz o se Fmax e\textquotesingle{} sotto \texttt{MIN\_FMAX} (25,0 MHz;
+\texttt{MIN\_FMAX=28} chiede il margine del 12 \%).
+\texttt{tools/seeds.sh} prova altri semi di nextpnr sulla stessa
+netlist.
+
+\subsection{Cosa manca}\label{cosa-manca}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Provare su scheda reale (in atari800, VICE e a2emu e\textquotesingle{}
+  gia\textquotesingle{} emulata con \texttt{-veraqd}; \texttt{VERA.SYS}
+  va riscritto).
+\item
+  Piu\textquotesingle{} margine sul clock (togliere area
+  dall\textquotesingle unita\textquotesingle{} delle immagini), se la
+  prima scheda lo chiede; la simulazione della netlist
+  e\textquotesingle{} \texttt{test/gatelevel.sh}.
+\item
+  Il resto del livello 2: ridimensionamento in CopyBits, stili di testo,
+  traslazione delle immagini, regioni complete (unione, intersezione,
+  differenza, \texttt{OpenRgn}/\texttt{CloseRgn}; vedi la tabella
+  sopra).
+\item
+  Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano
+  circa 190 istruzioni per riga perche\textquotesingle{} ogni riga passa
+  da \texttt{paint\_local}; unire righe uguali consecutive e un percorso
+  corto per il clip singolo li porterebbe a un terzo. Lo stesso per i
+  poligoni (lati attivi con passo incrementale invece di una divisione
+  per attraversamento) e per il testo in grassetto / corsivo (880
+  istruzioni a carattere: la cella si costruisce riga per riga). Fatto:
+  il carattere semplice dentro il clip va dritto al blitter (circa 100
+  istruzioni a carattere invece di 320: \texttt{tx\_prep} e il percorso
+  veloce di \texttt{draw\_char} in \texttt{fw/qd\_text.s}), e COPY\_BITS
+  costa 239 istruzioni invece di 269.
+\item
+  Il registro \texttt{\$1A} e\textquotesingle{} riservato; i registri
+  cursore diretti (\texttt{\$15-\$19}) non hanno un comando equivalente
+  per la forma (solo \texttt{CURSOR\_SHAPE}).
+\end{enumerate}
+
+\end{document}

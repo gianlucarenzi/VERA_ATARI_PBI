@@ -158,23 +158,7 @@ funzione in piu' costa celle che non ci sono (il blitter da solo ne usa 1100). P
 
 ## Architettura
 
-```
- CPU 6502 ---- bus 5 bit ----+----------------------------------------------------------+
-                              |  top.v  (cattura del bus, registri, IRQ)     |
-                              |                                                          |
-   $0D-$19, $1B-$1D           |   qde_sys.v                                              |
-   FIFO comandi 512 B  -----> |    +-----------+   porte   +-------------+               |
-   FIFO risposte 512 B <----- |    | qde_core  | <-------> | unita' I/O  |--> blitter    |
-   carica-firmware            |    | (QDE)     |           | (FSM)       |--> unita' VRAM|
-                              |    +-----------+           +-------------+--> cursore,   |
-                              |                                              colori, base|
-   $00-$04: addr_data (CPU alla VRAM) ----+                                               |
-                              |           v                                              |
-                              |   vram_if.v  (4 SPRAM, 128 KB; arbitro a priorita')      |
-                              |      if0 CPU   if1 video   if4 QDE/blitter               |
-                              |   mono_video.v: 640x480 1 bpp + cursore -> VGA           |
-                              +----------------------------------------------------------+
-```
+![Architettura della VERAQD](doc/qd-arch.png)
 
 File di `src/`:
 
