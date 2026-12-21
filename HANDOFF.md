@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-20 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test scritti e verificati in simulazione; sintesi con le immagini 4427 LC, 26,7 MHz con il seme 0 (chiude i 25,0 MHz: per decisione dell'utente basta questo, vedi "Stato di fpga-vera/qd-0.1"; il margine di 28 MHz non c'e'); `test/gatelevel.sh` nuovo; niente su scheda. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800 e TESTQD).
+Ultimo aggiornamento: 2026-12-21 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test verificati in simulazione; sintesi con le immagini 4427 LC, 27,27 MHz con il seme 4 (25,5-27,3 MHz su 8 piazzamenti: chiude i 25,000 MHz, per decisione dell'utente basta questo; il margine di 28 MHz non c'e'); `test/gatelevel.sh` PASS sulla netlist di Yosys; `out/qd.bin` scritto; niente su scheda reale. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800, VICE, a2emu e TESTQD, documentazione aggiornata).
 
 ## Progetti in questo repo
 
@@ -349,7 +349,7 @@ opzioni e approssimazioni: `Documentation/EMULATOR-TESTS.{it,en}.md` (sezione
 
 ## Emulatore atari800: VERAQD (2026-12-20)
 
-La scheda qd-0.1 si chiama **VERAQD**. In `../atari800` (repo separato, commit `0d5b8a1f`, pushato) e' una
+La scheda qd-0.1 si chiama **VERAQD**. In `../atari800` (repo separato, commit `0d5b8a1f` e poi `aa13e066` per le immagini, pushato) e' una
 personalita' del dispositivo PBI VERA, come la VEBRA: `-veraqd` al posto di `-verax16` (con `-vebra` o
 `-verax16` insieme vince la VERAQD). Opzioni `-veraqd`, `--use-veraqd`, `-veraqd-rom`, `-veraqd-fw F` e
 `-veraqd-X` (= `-verax16-X`); chiavi di configurazione `VERAQD_ROM`, `VERAQD_FW`, `VERAQD_X` (letta come
@@ -365,7 +365,7 @@ personalita' del dispositivo PBI VERA, come la VEBRA: `-veraqd` al posto di `-ve
   `test/veraqd/run.sh` in atari800 rifiuta una copia diversa dal firmware di questo repo, poi fa girare nel
   motore le scene casuali di `qd_test` (`QD_RTL`) contro il riferimento C. `-veraqd-fw F` prova un hex senza
   ricompilare.
-- Qui: `vera-tests/test_qd.c` -> `make TESTQD.COM` (PASS 65, FAIL 0 su `-xl -pal -nopatch -veraqd -run TESTQD.COM`),
+- Qui: `vera-tests/test_qd.c` -> `make TESTQD.COM` (PASS 77, FAIL 0 su `-xl -pal -nopatch -veraqd -run TESTQD.COM`, sezione [10] compresa),
   `make disk7-veraqd.atr` (`AUTORUN.SYS`); `vera-tests/vera_detect.h` ha la famiglia `VERA_FAMILY_QD` e
   `vera_detect_qd()`.
 - Tempi: sulla durata di tre scene casuali il motore dista dall'RTL dello 0,1% o meno. Approssimazioni: nessuna
@@ -442,8 +442,10 @@ con quale toolchain e' stato fatto `out/blit.bin`.
 
 ## Non committato / fuori da questo lavoro
 
-- `fpga-vera/qd-0.1/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi, c95a14b lato emulatore;
-  le immagini nel commit che segue). Il lato emulatore delle immagini e' in `../atari800` (`veraqd.c/.h`, `veraqd_fw.h`).
+- `fpga-vera/qd-0.1/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi, c95a14b lato emulatore,
+  e9be856..27854c5 immagini, test gate-level PASS). Il lato emulatore delle immagini e' in `../atari800`, VICE e a2emu
+  (`veraqd.c/.h`, `veraqd_fw.h`, gli stessi file). Stato 2026-12-21: `out/qd.bin` scritto (27,27 MHz, chiude i 25,000 MHz),
+  nulla provato su scheda reale; documentazione aggiornata.
 - `fpga-vera/oss/`: script e shim della build open-source di 47.0.2/48.0.1
   (e `out/` con 16 MB di log). Non committato, e' lavoro dell'utente.
 - `vera_pbi_handler.rom` (radice del repo, costruito dal `Makefile` della radice) **viene ricreato a ogni build del firmware PBI**

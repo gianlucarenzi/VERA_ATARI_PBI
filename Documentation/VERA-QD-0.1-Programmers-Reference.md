@@ -11,9 +11,11 @@ back answers. A 6502 at 1 MHz needs about 10 to 20 microseconds to write a comma
 while it goes on.
 
 > **Status.** Verified in simulation only (RTL of the whole chip against a C reference of QuickDraw, the
-> display against a model, the processor against its instruction set simulator). **It has not been tried on a
-> real board yet.** Synthesis (Yosys 0.52 + nextpnr 0.7), with the pictures: 4427 of 5280 logic cells (83%), 23 of 30 block
-> RAMs, 1 DSP, 4 of 4 SPRAM, 26.7-26.9 MHz for a 25.0 MHz clock (3 seeds; the 28 MHz margin the project asks for is not met yet, see the README, "Area e timing"). See [Verification](#verification).
+> display against a model, the processor against its instruction set simulator, and the netlist of Yosys with
+> the cell models through the bus pins). **It has not been tried on a real board yet.** Synthesis (Yosys 0.52 + nextpnr 0.7), with the pictures: 4427 of 5280 logic cells (83%), 23 of 30 block
+> RAMs, 1 DSP, 4 of 4 SPRAM, 25.5-27.3 MHz for the 25.0 MHz clock over the 8 placements tried (27.27 MHz with
+> the default seed 4 of `build.sh`; it closes the 25 MHz clock, and the 12 % margin of 28 MHz is not required by
+> decision, see the README, "Area e timing"). See [Verification](#verification).
 
 * VGA output 640x480@60 Hz, **1 bit per pixel** (the bitmap is 38400 bytes, 80 per row), two colours chosen
   from 4096, and a **16x16 cursor** with a mask whose shape the software can change.
@@ -397,6 +399,10 @@ All of it runs in simulation (Icarus Verilog), `test/run.sh`:
   and partly outside, colours, page flip), the sync widths, the vblank pulse;
 * the power-on desktop, the discovery, the FIFOs and their counters, the system commands, halt / restart and
   the firmware loader;
-* the blitter and `addr_data` as in blit-0.1.
+* the blitter and `addr_data` as in blit-0.1;
+* the whole chip through the bus pins, first on the RTL and then on the netlist of Yosys (`out/qd.json` from
+  `./build.sh` seed 4, with the cell models): the two runs give the same 71 bus reads and the same checksum of
+  the VGA pins, 6ac07422 (`test/gatelevel.sh`, 21 minutes for the netlist). It is the netlist, not the placement
+  of nextpnr.
 
-Not done: the netlist after synthesis has not been simulated, and nothing has run on the board.
+Not done: nothing has run on a real board yet.

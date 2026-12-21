@@ -31,7 +31,7 @@ Misurato in emulazione con OpenGEOS sull'Atari (`atari800 -veraqd`, PAL): la sce
 [`Documentation/VERA-QD-0.1-Programmers-Reference.md`](../../Documentation/VERA-QD-0.1-Programmers-Reference.md).
 Questo file descrive il progetto: scelte, architettura, area, timing, test, cosa manca.
 
-> **Stato (2026-12-20).** Sorgenti RTL, firmware (livello 1 e 2: anche poligoni, archi, CopyMask, GetFontInfo), assemblatore,
+> **Stato (2026-12-21).** Sorgenti RTL, firmware (livello 1 e 2: anche poligoni, archi, CopyMask, GetFontInfo), assemblatore,
 > modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini: 4427 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
 > 4 SPRAM; nextpnr chiude il clock di 25,000 MHz (25,5-27,3 MHz secondo il seme: senza `--seed`, il piazzamento predefinito di nextpnr: 26,70; con `--seed` 0-6: 27,19 26,88 26,74 25,91 27,27 27,06 25,54) e si scrive `out/qd.bin`** (`build.sh`, seme 4: 27,27 MHz) (prima delle immagini 4114 LC e
 > 32,6 MHz: vedi "Area e timing"). Il margine e' del 5-9 %, non del 12 % (28 MHz) che si chiedeva all'inizio: per decisione dell'utente basta chiudere i 25 MHz.
@@ -349,7 +349,7 @@ chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (25,0 MHz; `MIN_FMAX=28` chiede il
 
 ## Cosa manca
 
-1. Provare su scheda (e in atari800 / VEBRA: l'emulatore va esteso con questi registri; `VERA.SYS` va riscritto).
+1. Provare su scheda reale (in atari800, VICE e a2emu e' gia' emulata con `-veraqd`; `VERA.SYS` va riscritto).
 2. Piu' margine sul clock (togliere area dall'unita' delle immagini), se la prima scheda lo chiede; la simulazione della netlist e' `test/gatelevel.sh`.
 3. Il resto del livello 2: regioni, ridimensionamento in CopyBits, stili di testo, traslazione delle immagini (vedi la tabella sopra).
 4. Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano circa 190 istruzioni per riga perche' ogni
