@@ -1,4 +1,4 @@
-/* qd_ref.h - reference semantics of QuickDraw-lite for qd-0.1, on a flat VRAM.
+/* qd_ref.h - reference semantics of QuickDraw-lite for qd, on a flat VRAM.
  *
  * This is the specification the engine firmware has to meet pixel for pixel.  It is a port of the
  * portable C of OpenGEOS (src/qd/draw.c, blit.c, text.c, rect.c, fillrows.c, blitrows.c, with

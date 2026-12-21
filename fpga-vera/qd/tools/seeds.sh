@@ -1,13 +1,13 @@
 #!/bin/sh
 # seeds.sh [N] [JOBS] - nextpnr on out/qd.json (after ./build.sh) with the seeds 0 .. N-1 (default 8), JOBS at a time
 # (default 2), the same arguments as build.sh, and the Fmax of each: the placement depends on the seed and the toolchain.
-# Writes nothing in out/: the files are in $TMPDIR/qd-0.1-seeds.  Then SEED=n ./build.sh builds that one.
+# Writes nothing in out/: the files are in $TMPDIR/qd-seeds.  Then SEED=n ./build.sh builds that one.
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 . "$HERE/toolchain.sh"
 N=${1:-8}
 JOBS=${2:-2}
-D=${TMPDIR:-/tmp}/qd-0.1-seeds
+D=${TMPDIR:-/tmp}/qd-seeds
 [ -f "$HERE/out/qd.json" ] || { echo "run ./build.sh first (it makes out/qd.json)"; exit 1; }
 mkdir -p "$D"
 export HERE D

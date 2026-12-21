@@ -4,7 +4,7 @@ Memoria committata per passare il lavoro tra computer e tra progetti diversi.
 Chi riprende (persona o Claude) legge questo file per primo. Va aggiornato e
 committato insieme al lavoro, a ogni commit che chiude un blocco.
 
-Ultimo aggiornamento: 2026-12-21 (`fpga-vera/qd-0.1`: motore QuickDraw programmabile, RTL, firmware e test verificati in simulazione; sintesi con le immagini 4427 LC, 27,27 MHz con il seme 4 (25,5-27,3 MHz su 8 piazzamenti: chiude i 25,000 MHz, per decisione dell'utente basta questo; il margine di 28 MHz non c'e'); `test/gatelevel.sh` PASS sulla netlist di Yosys; `out/qd.bin` scritto; niente su scheda reale. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800, VICE, a2emu e TESTQD, documentazione aggiornata).
+Ultimo aggiornamento: 2026-12-21 (`fpga-vera/qd`: motore QuickDraw programmabile, RTL, firmware e test verificati in simulazione; sintesi con le immagini 4427 LC, 27,27 MHz con il seme 4 (25,5-27,3 MHz su 8 piazzamenti: chiude i 25,000 MHz, per decisione dell'utente basta questo; il margine di 28 MHz non c'e'); `test/gatelevel.sh` PASS sulla netlist di Yosys; `out/qd.bin` scritto; niente su scheda reale. Livello 2 in firmware: poligoni, archi, CopyMask, GetFontInfo. Immagini REC_BEGIN/REC_END/EXEC_LIST fatte e verificate in simulazione, atari800, VICE, a2emu e TESTQD, documentazione aggiornata).
 
 ## Progetti in questo repo
 
@@ -15,7 +15,7 @@ Ultimo aggiornamento: 2026-12-21 (`fpga-vera/qd-0.1`: motore QuickDraw programma
    - Regola per l'emulatore: lanciare sempre atari800 con `-nopatch`.
 2. **`fpga-vera/blit-0.1`** (vedi sotto): bitstream VERA come
    acceleratore 2D per un window manager.
-3. **`fpga-vera/qd-0.1`** (nuovo, 2026-12-20, vedi "Stato di fpga-vera/qd-0.1"):
+3. **`fpga-vera/qd`** (nuovo, 2026-12-20, vedi "Stato di fpga-vera/qd"):
    lo stesso, ma con un processore (QDE) che esegue comandi QuickDraw.
 
 Altri progetti dell'utente in `~/Progetti` (non in questo repo, non esaminati):
@@ -85,7 +85,7 @@ nextpnr dipende da seed e piazzamento: riverificare a ogni modifica.
 Non fatto: prova su scheda (mai programmata), blitter, cursore, emulatori,
 documentazione dei registri.
 
-## Stato di fpga-vera/qd-0.1 (2026-12-20)
+## Stato di fpga-vera/qd (2026-12-20)
 
 Richiesta dell'utente: "una cartella alla pari di blit 1.0 con tutto il codice RTL per modificare il
 bitstream (non l'hardware) e implementare QuickDraw; tutte le possibili funzioni QuickDraw, perche' una volta
@@ -99,8 +99,15 @@ Una FSM per funzione fissa l'elenco quando si sintetizza e costa celle per ogni 
 non costa area. L'RTL fissa solo le primitive (blitter, 16 ROP, linee, pattern 8x8, cursore, code, 4096 parole
 di programma, 512 di dati).
 
-Dettagli, ISA, tabella dei comandi e di cosa manca: `fpga-vera/qd-0.1/README.md`; registri e comandi per chi
-programma: `Documentation/VERA-QD-0.1-Programmers-Reference.md` (inglese).
+Dettagli, ISA, tabella dei comandi e di cosa manca: `fpga-vera/qd/README.md`; registri e comandi per chi
+programma: `Documentation/VERA-QD-Programmers-Reference.md` (inglese).
+
+**Versione 0.2 e bitstream versionati (2026-12-21, richiesta dell'utente).** La cartella e' `fpga-vera/qd`
+(era `fpga-vera/qd-0.1`: il nome indicava la versione iniziale, non la famiglia). La versione del bitstream e'
+in `src/top.v` (`VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_BUILD`: ora `'V',0,2,0`); a ogni cambio di bitstream
+si alza la versione e si committa il bitstream in `bitstreams/qd-<major>.<minor>.bin`. `build.sh` copia da solo
+`out/qd.bin` in quel file. Committati: `bitstreams/qd-0.1.bin` (0.1.1, firmware prima di TEXT_BOX e regioni) e
+`bitstreams/qd-0.2.bin` (0.2.0, firmware 4058 parole con TEXT_BOX e regioni semplificate).
 
 Fatto e verificato **in simulazione** (nessuna prova su scheda; la netlist sintetizzata e' stata simulata con `test/gatelevel.sh`: PASS, vedi sotto):
 - RTL: `qde_core.v` (processore a due fasi D/X con predecodifica), `qde_sys.v` (code, I/O, caricamento firmware),
@@ -130,7 +137,7 @@ Fatto e verificato **in simulazione** (nessuna prova su scheda; la netlist sinte
   (2) il cursore partiva una riga piu' in alto nella netlist: `vline` del test contava anche il fronte X->0 dell'hsync al clock 1 (solo nell'RTL) -> `if (nclk > 4)`; `CURSOR_POS` ora e' chiamato
   100 clock dopo un hsync. Prova che la causa era questa: con la (2) l'RTL da' 6ac07422, la stessa somma che la netlist aveva gia' dato nel giro precedente. Nessuna differenza trovata nella netlist.
   Limite: e' la simulazione del netlist di Yosys con i modelli di celle, non del piazzamento di nextpnr (`icebox_vlog` non legge l'UP5K); vale per questo test e questo firmware.
-- `README.md` di qd-0.1 (2026-12-20, richiesta dell'utente: "esalta il fatto che la VERAQD e' una GPU con istruzioni, ottimizzata per il lavoro grafico a finestre a 1 bit per supportare processori 6502 [...] OpenGEOS, GEOS, System 7 QuickDraw" e "con esempi e screenshot"):
+- `README.md` di qd (2026-12-20, richiesta dell'utente: "esalta il fatto che la VERAQD e' una GPU con istruzioni, ottimizzata per il lavoro grafico a finestre a 1 bit per supportare processori 6502 [...] OpenGEOS, GEOS, System 7 QuickDraw" e "con esempi e screenshot"):
   riscritto l'inizio, con una sezione "Esempi" (un comando dalla 6502, una finestra di 27 comandi / 274 byte, registrare e ridisegnare con `EXEC_LIST`) e le schermate in `doc/`.
   `doc/veraqd-demo.png` viene da `test/qd_demo.sh` (`tools/qd_demo.py` fa il flusso, `test/qd_demo.c` lo esegue sul firmware del bitstream con il simulatore del processore).
 - `test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]`: tutti PASS (rtl e video sono lenti).
@@ -146,7 +153,7 @@ mutazioni di poligoni, archi e CopyMask rilevate (i mutanti rimasti sono equival
 vuoti gia' scartati dal clip); RTL a chip intero 8 scene con poligoni, archi e CopyMask uguali al riferimento; `test/run.sh` completo
 passato; `build.sh` invariato (4114 LC 77 %, Fmax 32,56 MHz: l'RTL non e' cambiato, il bitstream porta solo il firmware nuovo).
 
-**Immagini (2026-12-20, richiesta dell'utente dopo il banco di OpenGEOS sull'Atari: "se si potesse accelerare ulteriormente il ridisegno di finestre coperte da altre ... se e' il caso di aggiungere questa funzionalita' al QD Engine di qd-0.1 siamo ancora in tempo per farlo").**
+**Immagini (2026-12-20, richiesta dell'utente dopo il banco di OpenGEOS sull'Atari: "se si potesse accelerare ulteriormente il ridisegno di finestre coperte da altre ... se e' il caso di aggiungere questa funzionalita' al QD Engine di qd siamo ancora in tempo per farlo").**
 Misura: nel banco del Window Manager di OpenGEOS (VERAQD in atari800) il motore lavora il 5,9 % del tempo, il resto e' la 6502 che riscrive gli stessi comandi.
 Aggiunto (RTL + firmware): `REC_BEGIN vram_lo16, hi8, max16` ($70: da qui ogni byte che il motore prende dal FIFO e' scritto anche nella VRAM, al piu' `max` byte),
 `REC_END` ($71: risponde con i byte scritti, **0 se non sono entrati in `max`**: allora si ferma e non scrive oltre il limite, cosi' una registrazione che sfugge non
@@ -180,7 +187,7 @@ stato discusso e scartato per ora: il design chiude a 32,6 MHz, servirebbe una p
 
 Comandi:
 
-    cd fpga-vera/qd-0.1
+    cd fpga-vera/qd
     ./build.sh                         # assembla fw/qd.s -> src/qd_fw.hex, sintetizza: out/qd.bin (circa 10 minuti)
     test/run.sh                        # pins i2s addr blit core fw desktop sys (pochi minuti)
     test/run.sh rtl                    # il chip intero contro il riferimento (RTL_ARGS="seeds scenes cmds groups jobs")
@@ -188,7 +195,7 @@ Comandi:
     cc -O2 -o /tmp/qd_bench test/qd_bench.c && /tmp/qd_bench src/qd_fw.hex   # costo dei comandi in istruzioni
     ../../../atari800/test/veraqd/run.sh   # il motore dell'emulatore (src/veraqd.c) contro le stesse scene
 
-Trappole di qd-0.1:
+Trappole di qd:
 - Il core legge `qd_fw.hex` dalla cartella di lavoro (`$readmemh`): `build.sh` lo genera in `src/` e lavora li'; i
   testbench copiano il file nella cartella da cui lanciano `vvp` e caricano il firmware anche con `+HEX=`.
 - Il simulatore a livello di istruzione risponde a `IN VERS` con 0x8001 (bit 15 = "niente scrivania"): serve a far
@@ -349,7 +356,7 @@ opzioni e approssimazioni: `Documentation/EMULATOR-TESTS.{it,en}.md` (sezione
 
 ## Emulatore atari800: VERAQD (2026-12-20)
 
-La scheda qd-0.1 si chiama **VERAQD**. In `../atari800` (repo separato, commit `0d5b8a1f` e poi `aa13e066` per le immagini, pushato) e' una
+La scheda qd si chiama **VERAQD**. In `../atari800` (repo separato, commit `0d5b8a1f` e poi `aa13e066` per le immagini, pushato) e' una
 personalita' del dispositivo PBI VERA, come la VEBRA: `-veraqd` al posto di `-verax16` (con `-vebra` o
 `-verax16` insieme vince la VERAQD). Opzioni `-veraqd`, `--use-veraqd`, `-veraqd-rom`, `-veraqd-fw F` e
 `-veraqd-X` (= `-verax16-X`); chiavi di configurazione `VERAQD_ROM`, `VERAQD_FW`, `VERAQD_X` (letta come
@@ -442,7 +449,7 @@ con quale toolchain e' stato fatto `out/blit.bin`.
 
 ## Non committato / fuori da questo lavoro
 
-- `fpga-vera/qd-0.1/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi, c95a14b lato emulatore,
+- `fpga-vera/qd/`: committato (7e55bb9 motore e RTL, d23d207 livello 2, 06779f1 percorso veloce dei glifi, c95a14b lato emulatore,
   e9be856..27854c5 immagini, test gate-level PASS). Il lato emulatore delle immagini e' in `../atari800`, VICE e a2emu
   (`veraqd.c/.h`, `veraqd_fw.h`, gli stessi file). Stato 2026-12-21: `out/qd.bin` scritto (27,27 MHz, chiude i 25,000 MHz),
   nulla provato su scheda reale; documentazione aggiornata.
@@ -450,4 +457,4 @@ con quale toolchain e' stato fatto `out/blit.bin`.
   (e `out/` con 16 MB di log). Non committato, e' lavoro dell'utente.
 - `vera_pbi_handler.rom` (radice del repo, costruito dal `Makefile` della radice) **viene ricreato a ogni build del firmware PBI**
   (detto dall'utente il 2026-12-20): se in `git status` risulta cancellato o modificato e' rumore della build. Non metterlo
-  nei commit del lavoro sulla FPGA, a meno che l'utente lo chieda. qd-0.1 non lo produce.
+  nei commit del lavoro sulla FPGA, a meno che l'utente lo chieda. qd non lo produce.

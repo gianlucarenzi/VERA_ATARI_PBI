@@ -1,10 +1,10 @@
-# VERA qd-0.1 Programmer's Reference
+# VERA qd Programmer's Reference
 
-This document describes **VERA qd-0.1**, a bitstream for the VERA board (Lattice iCE40 UP5K) of the
+This document describes **VERA qd**, a bitstream for the VERA board (Lattice iCE40 UP5K) of the
 VeraX16 PBI card for the Atari 8-bit computers. It is the sibling of
 [blit-0.1](VERA-BLIT-0.1-Programmers-Reference.md) and uses the same names where things are the same.
 
-qd-0.1 is a **QuickDraw engine**: the CPU writes *commands* (a byte stream, like the QuickDraw calls of a
+qd is a **QuickDraw engine**: the CPU writes *commands* (a byte stream, like the QuickDraw calls of a
 classic Macintosh) into one register, and a small processor inside the FPGA, the **QDE**, draws with the
 blitter, keeps the graphics port (clip, pen, pattern, origin, font), measures text and rectangles and sends
 back answers. A 6502 at 1 MHz needs about 10 to 20 microseconds to write a command; the drawing is done
@@ -79,7 +79,7 @@ Write CTRL = DCSEL << 1, then read $09-$0C:
 
 | DCSEL | $09 | $0A | $0B | $0C |
 |---|---|---|---|---|
-| 63 | `V` | major (0) | minor (1) | build (1) |
+| 63 | `V` | major (0) | minor (2) | build (0) |
 | 62 | `Q` | `D` | `R` | `W` |
 | 61 | interface version (1) | capability bits ($FF) | 0 | 0 |
 

@@ -304,9 +304,9 @@ $(TEST_IRQ_EXE): $(TEST_IRQ_SRC) $(VERA_IRQ_OBJ) vera-tests/vera_irq.h vera-test
 $(TEST_BLIT_EXE): $(TEST_BLIT_SRC) $(VERA_IRQ_OBJ) vera-tests/vera_irq.h vera-tests/vera_detect.h
 	cl65 -t atari --start-addr 0x5000 -I vera-tests -o $(TEST_BLIT_EXE) $(TEST_BLIT_SRC) $(VERA_IRQ_OBJ)
 
-# VERAQD (qd-0.1 bitstream) QuickDraw engine, desktop, discovery, FIFOs, cursor and interrupt
+# VERAQD (qd bitstream) QuickDraw engine, desktop, discovery, FIFOs, cursor and interrupt
 # (standalone, no VERA.SYS needed).  Run it from a cold start of an atari800 with -veraqd, or on a
-# board with qd-0.1.
+# board with qd.
 $(TEST_QD_EXE): $(TEST_QD_SRC) $(VERA_IRQ_OBJ) vera-tests/vera_irq.h vera-tests/vera_detect.h
 	cl65 -t atari --start-addr 0x5000 -I vera-tests -o $(TEST_QD_EXE) $(TEST_QD_SRC) $(VERA_IRQ_OBJ)
 
@@ -559,7 +559,7 @@ disk6-vebra.atr: $(TEST_BLIT_EXE) $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(FI
 	$(PYTHON) $(FIX_ATR) $@
 	$(call copy_atr_to_fujinet,$@)
 
-# VERAQD (qd-0.1 bitstream) test, standalone: TESTQD.COM is the AUTORUN.SYS of the disk (cold start
+# VERAQD (qd bitstream) test, standalone: TESTQD.COM is the AUTORUN.SYS of the disk (cold start
 # of atari800 -veraqd)
 disk7-veraqd.atr: $(TEST_QD_EXE) $(DOS20_DIR)/DOS.SYS $(DOS20_DIR)/DUP.SYS $(FIX_ATR)
 	rm -rf .atrbuild/disk7

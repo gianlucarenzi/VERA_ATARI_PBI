@@ -10,7 +10,7 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../toolchain.sh"
-OUT=${TMPDIR:-/tmp}/qd-0.1-gl.$$
+OUT=${TMPDIR:-/tmp}/qd-gl.$$
 mkdir -p "$OUT"
 trap 'rm -rf "$OUT"' EXIT
 SRC=$HERE/../src

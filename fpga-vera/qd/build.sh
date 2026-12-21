@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the qd-0.1 bitstream (the QuickDraw engine) with the open-source toolchain
+# Build the qd bitstream (the QuickDraw engine) with the open-source toolchain
 # (Yosys, nextpnr-ice40, icepack).  No Lattice Radiant needed.
 #
 # Usage:   ./build.sh
@@ -7,20 +7,27 @@
 #          tools if Yosys is recent enough); TOOLCHAIN=system forces PATH, OSS_CAD_SUITE=DIR another suite.
 # Env:     NEXTPNR_ARGS   extra nextpnr arguments, e.g. "--seed 7"
 #                         or "--timing-allow-fail" (never flash such a build)
-#          SEED           the placement seed when NEXTPNR_ARGS has none (default 4: the best of
-#                         0-6 with Yosys 0.52 + nextpnr 0.7: 27.27 MHz; no --seed at all, nextpnr's own
-#                         default, is another placement: 26.70. Another toolchain places differently,
-#                         tools/seeds.sh tries several on out/qd.json)
+#          SEED           the placement seed when NEXTPNR_ARGS has none (default 4: with Yosys
+#                         0.52 + nextpnr 0.7 and version 0.2.0 it gives 28.41 MHz; other seeds were
+#                         not retried for 0.2. Another toolchain places differently, tools/seeds.sh
+#                         tries several on out/qd.json)
 #          MIN_FMAX       minimum Fmax in MHz that nextpnr must report (default 25.0: the clock is
 #                         25.000 MHz, so the design has to close it; MIN_FMAX=28 asks for the 12%
 #                         margin the blit-0.1 bitstream had)
-# Out:     out/qd.bin (+ .json, .asc, logs).  No .bin is written when the
-#          hardware check fails, nextpnr does not meet 25 MHz or Fmax is below MIN_FMAX.
+# Out:     out/qd.bin (+ .json, .asc, logs) and the release copy
+#          bitstreams/qd-<major>.<minor>.bin (version from src/top.v VERSION_*).  No .bin is
+#          written when the hardware check fails, nextpnr does not meet 25 MHz or Fmax is below MIN_FMAX.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/out
 mkdir -p "$OUT"
 N=$OUT/qd
+# Version of this bitstream: DCSEL 63 reads 'V', major, minor, build.  Bump it for every bitstream
+# change; build.sh also copies the bitstream to bitstreams/qd-<major>.<minor>.bin.
+VMAJ=$(awk '$1=="`define" && $2=="VERSION_MAJOR" { sub(/.*[^0-9]/, "", $3); print $3 }' "$HERE/src/top.v")
+VMIN=$(awk '$1=="`define" && $2=="VERSION_MINOR" { sub(/.*[^0-9]/, "", $3); print $3 }' "$HERE/src/top.v")
+[ -n "$VMAJ" ] && [ -n "$VMIN" ] || { echo "cannot read VERSION_MAJOR / VERSION_MINOR from src/top.v"; exit 1; }
+RELEASE=$HERE/bitstreams/qd-$VMAJ.$VMIN.bin
 
 # Which Yosys / nextpnr (the office has Debian 11, the other computer Debian 13: see toolchain.sh)
 . "$HERE/toolchain.sh"
@@ -68,4 +75,7 @@ iceunpack "$N.bin" "$N.unpacked.asc" && icepack "$N.unpacked.asc" "$N.roundtrip.
 rm -f "$N.unpacked.asc" "$N.roundtrip.bin"
 echo "Fmax $FMAX MHz ($(awk -v f="$FMAX" 'BEGIN { printf "%.0f", (f / 25.0 - 1) * 100 }') % over the 25.0 MHz clock), built with: $TC_DESC" | tee -a "$N.toolchain"
 awk -v f="$FMAX" 'BEGIN { exit !(f < 28.0) }' && echo "note: under 28 MHz (a 12 % margin; blit-0.1 has 18-25 %): the bitstream closes the 25.0 MHz clock and no more"
-ls -l "$N.bin"
+mkdir -p "$HERE/bitstreams"
+cp "$N.bin" "$RELEASE"
+echo "release bitstream: $RELEASE"
+ls -l "$N.bin" "$RELEASE"

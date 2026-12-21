@@ -34,8 +34,8 @@ schermo fisso 640×480 1 bpp, desktop grigio all'accensione, blitter 2D a
 `$D11B-$D11D`). È la stessa scheda PBI, avviata con `-vebra` al posto di
 `-verax16`: vedere [La scheda VEBRA](#la-scheda-vebra).
 
-E c'è la **VERAQD**: la stessa scheda con il bitstream `qd-0.1`
-(`fpga-vera/qd-0.1`: schermo 640×480 1 bpp con cursore hardware e un piccolo
+E c'è la **VERAQD**: la stessa scheda con il bitstream `qd`
+(`fpga-vera/qd`: schermo 640×480 1 bpp con cursore hardware e un piccolo
 processore nell'FPGA che esegue QuickDraw da comandi scritti in un registro).
 Si avvia con `-veraqd`: vedere [La scheda VERAQD](#la-scheda-veraqd).
 
@@ -415,13 +415,13 @@ Compila il motore con un harness su host e lo confronta con
 # La scheda VERAQD
 
 La **VERAQD** è la stessa scheda (scheda PBI, FPGA a 25 MHz, registri a
-`$D100-$D11F`, bit di selezione `$80` di `$D1FF`) con il bitstream `qd-0.1`.
+`$D100-$D11F`, bit di selezione `$80` di `$D1FF`) con il bitstream `qd`.
 Per il software è una VERA con schermo fisso 640×480 1 bpp, un cursore 16×16
 e un **motore QuickDraw**: un processore a 16 bit (il QDE) con il suo
 firmware, che esegue i comandi scritti in `QD_FIFO` (`$D10D`) e disegna
 rettangoli, ovali, linee, poligoni, archi, copie di bitmap e testo con il
 blitter. L'interfaccia è in
-`Documentation/VERA-QD-0.1-Programmers-Reference.md`.
+`Documentation/VERA-QD-Programmers-Reference.md`.
 
 Nell'emulatore è una *personalità* dello stesso dispositivo, come la VEBRA:
 porte di indirizzo, VRAM, SPI/SD, interrupt di VSync e di riga, latch PBI e
@@ -439,7 +439,7 @@ $EMU -xl -pal -nopatch -veraqd -veraqd-fw altro.hex -run TESTQD.COM
 ```
 
 - Nessuna ROM handler di default (come la VEBRA: `VERAX16_ROM` non è usata).
-- Il firmware incorporato è quello di `fpga-vera/qd-0.1/fw`. Dopo averlo
+- Il firmware incorporato è quello di `fpga-vera/qd/fw`. Dopo averlo
   cambiato: `python3 -I tools/qdasm.py fw/qd.s -o qd.hex`, poi
   `python3 -I tools/fw2c.py qd.hex ../../../atari800/src/veraqd_fw.h`;
   `test/veraqd/run.sh` rifiuta un `veraqd_fw.h` che non è il firmware del
@@ -455,7 +455,7 @@ Che cosa vede di diverso il software rispetto alla VeraX16:
 
 | | VERAQD |
 |---|---|
-| Discovery | DCSEL 63 legge `'V',0,1,1`; DCSEL 62 legge `'Q','D','R','W'`; DCSEL 61 legge interfaccia 1, capacità `$FF` (`vera_identify()`, `vera_detect_qd()` in `vera-tests/vera_detect.h`) |
+| Discovery | DCSEL 63 legge `'V',0,2,0`; DCSEL 62 legge `'Q','D','R','W'`; DCSEL 61 legge interfaccia 1, capacità `$FF` (`vera_identify()`, `vera_detect_qd()` in `vera-tests/vera_detect.h`) |
 | `$D10D-$D119` | `QD_FIFO`, stato/controllo, conteggi, caricatore del firmware, cursore (al posto dei layer) |
 | `$D11B-$D11D` | la finestra grezza del blitter, usabile dalla CPU solo a QDE fermo (`QD_CTRL` bit 0) |
 | bit 3 di `IEN` / `ISR` | il motore è diventato inattivo (coda vuota, nulla in corso) oppure comando `IRQ`; si azzera scrivendo 1 |
@@ -523,7 +523,7 @@ test/veraqd/run.sh            # 6 semi × 3 scene × 40 comandi, tutti i gruppi
 
 Assembla il firmware di questo repository, controlla che sia quello incorporato
 in `src/veraqd_fw.h`, e fa girare nel motore le scene casuali di
-`fpga-vera/qd-0.1/test/qd_test.c` (le stesse che il testbench HDL della scheda
+`fpga-vera/qd/test/qd_test.c` (le stesse che il testbench HDL della scheda
 intera esegue), confrontando VRAM e risposte con il riferimento C di
 QuickDraw. Con `QD_PIC=1` ogni scena è anche registrata nella VRAM e rieseguita
 da lì su un motore nuovo (`QD_PIC=2`: con limiti in cui una lista può non
@@ -542,5 +542,5 @@ entrare). Il repository della scheda si cambia con `VERAQD_BOARD`.
 | `ERROR: no VEBRA (blit-0.1) card found.` | manca `-vebra` (oppure è stato usato `-verax16`) |
 | `FAIL [2] desktop` in `TESTBLIT` | l'emulatore non è partito a freddo: qualcosa ha già usato il blitter, o il programma è stato eseguito due volte; avviare un emulatore nuovo |
 | La finestra VEBRA mostra un banner di testo (`VERA MODULE FW`) | è stata data la ROM handler della VeraX16 con `-vebra-rom` o `VEBRA_ROM`; scrive testo sopra il desktop |
-| `ERROR: no VERAQD (qd-0.1) card found.` | manca `-veraqd` (oppure è stato usato `-vebra` o `-verax16`) |
+| `ERROR: no VERAQD (qd) card found.` | manca `-veraqd` (oppure è stato usato `-vebra` o `-verax16`) |
 | `FAIL [2] power-on desktop` in `TESTQD` | l'emulatore non è partito a freddo: il programma è stato eseguito due volte e il desktop è stato ridisegnato; avviare un emulatore nuovo |

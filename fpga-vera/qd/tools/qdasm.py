@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""qdasm - assembler of the QDE (QuickDraw Engine) of qd-0.1.
+"""qdasm - assembler of the QDE (QuickDraw Engine) of qd.
 
     qdasm.py fw/qd.s -o src/qd_fw.hex [-l out.lst] [-s out.sym]
 

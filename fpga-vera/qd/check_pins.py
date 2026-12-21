@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Golden rule: the hardware does not change.
 
-Checks that qd-0.1/vera_module.pcf (nextpnr) assigns every port of the
+Checks that qd/vera_module.pcf (nextpnr) assigns every port of the
 top module to exactly the same physical pin as the original Radiant
 constraints of the VERA module (48.0.1/.../vera_module.pdc), and that the
-top module of qd-0.1 declares exactly the same ports (name, direction,
+top module of qd declares exactly the same ports (name, direction,
 width) as the original top module.
 
 Usage: check_pins.py        (exit status 0 = unchanged, 1 = hardware changed)
@@ -56,7 +56,7 @@ def main():
     pcf = read_pcf(HERE / "vera_module.pcf")
     for name in sorted(set(pdc) | set(pcf)):
         if pdc.get(name) != pcf.get(name):
-            print("PIN DIFFERS  %-16s original=%s qd-0.1=%s" % (name, pdc.get(name), pcf.get(name)))
+            print("PIN DIFFERS  %-16s original=%s qd=%s" % (name, pdc.get(name), pcf.get(name)))
             bad += 1
     old = top_ports(ORIG / "top.v")
     new = top_ports(HERE / "src" / "top.v")
@@ -65,9 +65,9 @@ def main():
         print("TOP PORTS DIFFER")
         for o, n in zip(old, new):
             if o != n:
-                print("  original:", o, " qd-0.1:", n)
+                print("  original:", o, " qd:", n)
         if len(old) != len(new):
-            print("  port count: original %d, qd-0.1 %d" % (len(old), len(new)))
+            print("  port count: original %d, qd %d" % (len(old), len(new)))
     if bad:
         print("HARDWARE CHECK FAILED")
         return 1

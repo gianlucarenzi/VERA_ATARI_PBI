@@ -1,4 +1,4 @@
-// mono_video.v - the 640x480 1 bpp display of qd-0.1 and its cursor.
+// mono_video.v - the 640x480 1 bpp display of qd and its cursor.
 //
 // VGA timing 640x480@60 (clk25, one pixel per clock).  The bitmap is read from the VRAM one 32 bit
 // word at a time (a word is 32 pixels, 32 clocks, so the display needs 3% of the VRAM bandwidth and

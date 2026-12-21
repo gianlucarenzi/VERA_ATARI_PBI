@@ -1,4 +1,4 @@
-// qde_core.v - the QDE (QuickDraw Engine) processor of qd-0.1.
+// qde_core.v - the QDE (QuickDraw Engine) processor of qd.
 //
 // A small 16 bit machine: 16 registers (EBR), 4096 words of program memory (EBR, loadable from the
 // bus, initialised from qd_fw.hex), 512 words of data memory (EBR), a hardware call stack of

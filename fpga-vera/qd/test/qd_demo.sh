@@ -3,7 +3,7 @@
 #   test/qd_demo.sh [out.png]        default: doc/veraqd-demo.png
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=${TMPDIR:-/tmp}/qd-0.1-demo.$$
+OUT=${TMPDIR:-/tmp}/qd-demo.$$
 mkdir -p "$OUT"
 trap 'rm -rf "$OUT"' EXIT
 PNG=${1:-$HERE/../doc/veraqd-demo.png}

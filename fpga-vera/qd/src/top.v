@@ -1,5 +1,5 @@
 //`default_nettype none
-// qd-0.1: the VERA module as a QuickDraw engine.  Same pins, same 32 registers, same 25 MHz clock
+// qd: the VERA module as a QuickDraw engine.  Same pins, same 32 registers, same 25 MHz clock
 // as blit-0.1 and the original VERA; inside, a 640x480 1 bpp display, a cursor, and a small
 // programmable processor (the QDE, qde_core.v) that runs QuickDraw from commands written to one
 // register.  The bus capture logic is the one of blit-0.1, unchanged.
@@ -19,8 +19,8 @@
 //   DCSEL 62  'Q','D','R','W'            this bitstream family (a stock VERA reads 'V',major,minor,build)
 //   DCSEL 61  iface, caps, 0, 0          interface version of the engine, what is built in
 `define VERSION_MAJOR 8'd0
-`define VERSION_MINOR 8'd1
-`define VERSION_BUILD 8'd1
+`define VERSION_MINOR 8'd2
+`define VERSION_BUILD 8'd0
 `define QD_IFACE      8'd1
 // caps: bit 0 QuickDraw engine, 1 cursor, 2 640x480 1 bpp display, 3 engine interrupt (IEN / ISR bit 3),
 //       4 power-on desktop (the engine paints a 50% gray 640x480 at VRAM $0000-$95FF; BUSY until done),

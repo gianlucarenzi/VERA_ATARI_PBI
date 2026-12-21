@@ -1,4 +1,4 @@
-# qd-0.1 - VERAQD
+# qd - VERAQD
 
 > **La VERAQD e' una GPU a istruzioni, fatta per il lavoro grafico a finestre a 1 bit.**
 > Non e' una scheda video con layer, sprite e palette: ha **un solo mestiere**, far disegnare a un **6502** (Atari con la
@@ -28,16 +28,16 @@ Misurato in emulazione con OpenGEOS sull'Atari (`atari800 -veraqd`, PAL): la sce
 12,8 KB piu' piccolo perche' tutto il codice di disegno della CPU sparisce. Quello che resta e' quasi solo il 6502 che scrive i comandi.
 
 **Riferimento per il programmatore** (registri, protocollo, tutti i comandi, formati, tempi; in inglese):
-[`Documentation/VERA-QD-0.1-Programmers-Reference.md`](../../Documentation/VERA-QD-0.1-Programmers-Reference.md).
+[`Documentation/VERA-QD-Programmers-Reference.md`](../../Documentation/VERA-QD-Programmers-Reference.md).
 Questo file descrive il progetto: scelte, architettura, area, timing, test, cosa manca.
 
 > **Stato (2026-12-21).** Sorgenti RTL, firmware (livello 1 e 2: anche poligoni, archi, CopyMask, GetFontInfo), assemblatore,
-> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini: 4427 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
-> 4 SPRAM; nextpnr chiude il clock di 25,000 MHz (25,5-27,3 MHz secondo il seme: senza `--seed`, il piazzamento predefinito di nextpnr: 26,70; con `--seed` 0-6: 27,19 26,88 26,74 25,91 27,27 27,06 25,54) e si scrive `out/qd.bin`** (`build.sh`, seme 4: 27,27 MHz) (prima delle immagini 4114 LC e
-> 32,6 MHz: vedi "Area e timing"). Il margine e' del 5-9 %, non del 12 % (28 MHz) che si chiedeva all'inizio: per decisione dell'utente basta chiudere i 25 MHz.
+> modello di riferimento e test sono scritti e passano in simulazione. Sintesi con Yosys 0.52 + nextpnr 0.7 **con le immagini: 4432 LC su 5280 (83%), 23 EBR su 30, 1 DSP,
+> 4 SPRAM; nextpnr chiude il clock di 25,000 MHz (28,41 MHz con il seme 4 di `build.sh`: +14 %) e si scrive `out/qd.bin`** (gli altri semi non sono stati riprovati per la 0.2; prima delle immagini 4114 LC e
+> 32,6 MHz: vedi "Area e timing"). Il margine misurato supera il 12 % (28 MHz) che si chiedeva all'inizio; per decisione dell'utente basta comunque chiudere i 25 MHz.
 > La netlist dopo la sintesi e' simulata con `test/gatelevel.sh` (vedi "Test"): **stesse letture dal bus e stessi pin VGA dell'RTL** (2026-12-21, netlist di Yosys con i modelli di celle; non e' il piazzamento di nextpnr). **Niente e' ancora girato su una scheda.**
-> Emulata in atari800, VICE e a2emu (`-veraqd`). Del "livello 2" mancano regioni,
-> ridimensionamento e stili di testo: vedi "Cosa copre" e "Cosa manca".
+> Emulata in atari800, VICE e a2emu (`-veraqd`). Del "livello 2" mancano il ridimensionamento in CopyBits e gli stili di testo; le regioni sono semplificate: vedi "Cosa copre" e "Cosa manca".
+> Versione del bitstream 0.2.0 (`'V',0,2,0`); i bitstream pubblicati sono in `bitstreams/`.
 
 ## Esempi
 
@@ -289,19 +289,18 @@ ovali (38000 istruzioni per 200x200).
 
 Yosys 0.52 + nextpnr 0.7 (Debian 13), `./build.sh`:
 
-| | blit-0.1 | qd-0.1 |
+| | blit-0.1 | qd |
 |---|---:|---:|
-| Celle logiche | 5142 (97%) | **4427 (83%)** (4114 prima delle immagini) |
+| Celle logiche | 5142 (97%) | **4432 (83%)** (4114 prima delle immagini) |
 | EBR | 17 | 23 (memoria programmi 16, registri 2, dati 2, stack 1, code 2) |
 | DSP | 0 | 1 (il moltiplicatore) |
 | SPRAM | 4 | 4 (la VRAM) |
-| Fmax | 31,8 MHz | **25,5-27,3 MHz** con le immagini (predefinito di nextpnr 26,70; `--seed` 0-6: 27,19 26,88 26,74 25,91 27,27 27,06 25,54); 32,6 MHz prima (una sola semina: non e' stata fatta la media su 24 come per blit-0.1) |
+| Fmax | 31,8 MHz | **28,41 MHz** con il seme 4 di `build.sh` (gli altri semi non sono stati riprovati per la 0.2; 32,6 MHz prima delle immagini, una sola semina) |
 
-**Le immagini (2026-12-20) costano 313 LC e circa 5 MHz**: il percorso critico e' quello del bus verso la finestra del blitter
+**Le immagini (2026-12-20) costano circa 318 LC**: il percorso critico e' quello del bus verso la finestra del blitter
 (`access_addr`, a monte del multiplexer `halt_r`), che con l'83% di celle usate non si piazza piu' vicino; l'RTL delle immagini non e' sul percorso
-critico, ma e' la sua area a peggiorarlo. **Il margine di 28 MHz (+12 %) non e' stato recuperato, e non serve**: per decisione dell'utente
-(2026-12-20) la condizione e' che il progetto chiuda il clock di **25,000 MHz**, e lo chiude con tutti gli otto piazzamenti provati (il predefinito e i semi 0-6: +2 % nel peggiore, +9 % nel
-migliore). Chi vuole piu' margine puo' togliere area dall'unita' delle immagini (un contatore all'indietro dello spazio che resta al posto di `rn` e del comparatore, la
+critico, ma e' la sua area a peggiorarlo. **Il margine di 28 MHz (+12 %) e' superato dal seme 4 (28,41 MHz, +14 %)**: resta pero' una sola misura, e per decisione dell'utente
+(2026-12-20) la condizione e' che il progetto chiuda il clock di **25,000 MHz**, che chiude. Chi vuole piu' margine puo' togliere area dall'unita' delle immagini (un contatore all'indietro dello spazio che resta al posto di `rn` e del comparatore, la
 lunghezza calcolata dal firmware da `ra`; oppure registrare il confronto) e ripetere i semi con `tools/seeds.sh`. Il solo percorso che `icetime` (che non conosce i vincoli
 di nextpnr) dice oltre i 40 ns e' combinatorio dal pin `extbus_a` al pin `extbus_d` (la lettura del bus, 54,2 ns; blit-0.1 41,3): conta il tempo di accesso dell'host
 (centinaia di ns sull'Atari, sul C64 e sull'Apple II), non il clock.
@@ -337,10 +336,22 @@ sovrappongono mai (il motore esegue dopo che l'intera scena e' stata generata); 
 `test/qd_bench.c` stampa il costo in istruzioni dei comandi comuni sul simulatore; `test/qd_demo.sh` esegue sul firmware il flusso dell'esempio di questo file e salva lo schermo
 (`doc/veraqd-demo.png`). Non fatto: prova su scheda.
 
+## Versioni e bitstream
+
+La versione del bitstream e' in `src/top.v` (`VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_BUILD`): DCSEL 63 legge
+`'V', major, minor, build` (`'V',0,2,0` per questa versione; la 0.1 leggeva `'V',0,1,1`). Ogni volta che il
+bitstream cambia si alza la versione in `src/top.v` e si committa il bitstream nuovo in `bitstreams/`, con la
+versione nel nome. `build.sh` copia da solo `out/qd.bin` in `bitstreams/qd-<major>.<minor>.bin`.
+
+| File | Versione | Contenuto |
+|---|---|---|
+| `bitstreams/qd-0.1.bin` | 0.1 (discovery `'V',0,1,1`) | ultimo bitstream della 0.1, prima di TEXT_BOX e regioni |
+| `bitstreams/qd-0.2.bin` | 0.2 (discovery `'V',0,2,0`) | TEXT_BOX e regioni semplificate nel firmware (4058 parole) |
+
 ## Build
 
 ```
-./build.sh          # assembla fw/qd.s in src/qd_fw.hex, sintetizza, piazza, impacchetta: out/qd.bin
+./build.sh          # assembla fw/qd.s in src/qd_fw.hex, sintetizza, piazza, impacchetta: out/qd.bin e bitstreams/qd-0.2.bin
 test/run.sh         # i test veloci
 ```
 
@@ -352,7 +363,7 @@ chiude i 25 MHz o se Fmax e' sotto `MIN_FMAX` (25,0 MHz; `MIN_FMAX=28` chiede il
 
 1. Provare su scheda reale (in atari800, VICE e a2emu e' gia' emulata con `-veraqd`; `VERA.SYS` va riscritto).
 2. Piu' margine sul clock (togliere area dall'unita' delle immagini), se la prima scheda lo chiede; la simulazione della netlist e' `test/gatelevel.sh`.
-3. Il resto del livello 2: regioni, ridimensionamento in CopyBits, stili di testo, traslazione delle immagini (vedi la tabella sopra).
+3. Il resto del livello 2: ridimensionamento in CopyBits, stili di testo, traslazione delle immagini, regioni complete (unione, intersezione, differenza, `OpenRgn`/`CloseRgn`; vedi la tabella sopra).
 4. Ottimizzazioni del firmware: ovali e rettangoli arrotondati costano circa 190 istruzioni per riga perche' ogni
    riga passa da `paint_local`; unire righe uguali consecutive e un percorso corto per il clip singolo li
    porterebbe a un terzo. Lo stesso per i poligoni (lati attivi con passo incrementale invece di una divisione per

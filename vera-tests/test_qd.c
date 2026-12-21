@@ -1,9 +1,9 @@
-/* test_qd.c - VERAQD (VERA qd-0.1 bitstream) test: the QuickDraw engine, the power-on desktop, the
+/* test_qd.c - VERAQD (VERA qd bitstream) test: the QuickDraw engine, the power-on desktop, the
  * discovery frames, the FIFOs, the cursor and the interrupt, seen from the Atari.
  *
  * Standalone binary: does NOT require VERA.SYS.  Output goes through the standard Atari E:
  * handler.  Run it in atari800 started with -veraqd (see Documentation/EMULATOR-TESTS.*.md), or on
- * a board with the qd-0.1 bitstream.  It needs the card right after the power-on (it checks
+ * a board with the qd bitstream.  It needs the card right after the power-on (it checks
  * the desktop the engine paints), so start it from a cold start.
  *
  * Every command is checked against a result worked out by hand, read back through the VERA data
@@ -223,7 +223,7 @@ static void t_discovery(const vera_ident_t *id)
     section("[1] discovery");
     check("family QD", id->family == VERA_FAMILY_QD, id->family, VERA_FAMILY_QD);
     vera_dc_frame(63, f);
-    check("DCSEL 63 'V',0,1,1", f[0] == 'V' && f[1] == 0 && f[2] == 1 && f[3] == 1, f[3], 1);
+    check("DCSEL 63 'V',0,2,0", f[0] == 'V' && f[1] == 0 && f[2] == 2 && f[3] == 0, f[3], 0);
     vera_dc_frame(62, f);
     check("DCSEL 62 'QDRW'", f[0] == 'Q' && f[1] == 'D' && f[2] == 'R' && f[3] == 'W', f[0], 'Q');
     vera_dc_frame(61, f);
@@ -695,7 +695,7 @@ int main(void)
     printf("============================\n");
 
     if (!vera_detect_qd(&id)) {
-        printf("ERROR: no VERAQD (qd-0.1) card found.\n");
+        printf("ERROR: no VERAQD (qd) card found.\n");
         printf("Cold start with: -veraqd\n");
         return 1;
     }

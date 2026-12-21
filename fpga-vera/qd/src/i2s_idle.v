@@ -2,7 +2,7 @@
 
 // Idle I2S transmitter for the WM8524 CODEC.
 //
-// qd-0.1 generates no sound, but the CODEC pins stay wired exactly as on
+// qd generates no sound, but the CODEC pins stay wired exactly as on
 // the VERA module and must keep behaving as before: this module drives the
 // same LRCK and BCK as dacif.v of 48.0.1 (BCK = clk/2, LRCK = clk/512, both
 // low in reset) and sends digital silence (data always 0).  The CODEC keeps

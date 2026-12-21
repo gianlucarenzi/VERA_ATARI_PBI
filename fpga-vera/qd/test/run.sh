@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regression tests of qd-0.1 (Icarus Verilog, a C compiler, Python: no FPGA toolchain needed).
+# Regression tests of qd (Icarus Verilog, a C compiler, Python: no FPGA toolchain needed).
 # Usage: test/run.sh [pins|i2s|addr|blit|core|fw|desktop|sys|rtl|video]       (no argument: everything but rtl and video)
 #   pins   the hardware did not change (same pins and ports as the original VERA module)
 #   i2s    the idle audio clocks against the original dacif.v
@@ -17,7 +17,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/../src
 ORIG=$HERE/../../48.0.1/vera-module-48.0.1/fpga/source
-OUT=${TMPDIR:-/tmp}/qd-0.1-test.$$
+OUT=${TMPDIR:-/tmp}/qd-test.$$
 mkdir -p "$OUT"
 trap 'rm -rf "$OUT"' EXIT
 WHAT=${1:-all}

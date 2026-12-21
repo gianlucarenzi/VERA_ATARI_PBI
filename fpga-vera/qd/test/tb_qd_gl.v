@@ -110,8 +110,8 @@ module tb_qd_gl;
         wait_idle;
         bwr(5'h05, 8'h00); brd(5'h09, v); expect8("DC_VIDEO after the desktop", v, 8'h01);
         // discovery: DCSEL 63 / 62 / 61
-        bwr(5'h05, 8'h7E); brd(5'h09, v); expect8("DCSEL63 09", v, "V"); brd(5'h0A, v); expect8("DCSEL63 0A", v, 0); brd(5'h0B, v); expect8("DCSEL63 0B", v, 1);
-        brd(5'h0C, v); expect8("DCSEL63 0C", v, 1);
+        bwr(5'h05, 8'h7E); brd(5'h09, v); expect8("DCSEL63 09", v, "V"); brd(5'h0A, v); expect8("DCSEL63 0A", v, 0); brd(5'h0B, v); expect8("DCSEL63 0B", v, 2);
+        brd(5'h0C, v); expect8("DCSEL63 0C", v, 0);
         bwr(5'h05, 8'h7C); brd(5'h09, v); expect8("DCSEL62 09", v, "Q"); brd(5'h0A, v); expect8("DCSEL62 0A", v, "D");
         brd(5'h0B, v); expect8("DCSEL62 0B", v, "R"); brd(5'h0C, v); expect8("DCSEL62 0C", v, "W");
         bwr(5'h05, 8'h7A); brd(5'h09, v); expect8("DCSEL61 iface", v, 1); brd(5'h0A, v); expect8("DCSEL61 caps", v, 8'hFF);

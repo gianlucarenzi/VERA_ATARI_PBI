@@ -1,4 +1,4 @@
-; qd.s - the QDE firmware of qd-0.1: QuickDraw in the data path of the board.
+; qd.s - the QDE firmware of qd: QuickDraw in the data path of the board.
 .include "qd_defs.s"
 .include "qd_core.s"
 .include "qd_rect.s"
