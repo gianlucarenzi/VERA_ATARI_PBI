@@ -1,10 +1,10 @@
-// Differential test: addr_data of blit-0.1 against the original addr_data of
+// Differential test: addr_data of blit against the original addr_data of
 // 48.0.1 (renamed addr_data_ref by run.sh), driven by the same random stream
 // of register accesses.  Everything the original does *without* the cache FX
 // must be identical cycle by cycle: the VRAM address ports, DATA0/1 and the
 // internal bus towards VRAM (ib_*), with the FX in "normal" ADDR1 mode.
 //
-// Excluded from the stimulus (functions removed in blit-0.1):
+// Excluded from the stimulus (functions removed in blit):
 //   FX_CTRL bits 6..4 (cache write / cache fill / one-byte cache cycling) and
 //   bits 1..0 (ADDR1 mode: always 0 = normal; line draw, polygon and affine are gone),
 //   $0C with DCSEL=2 (multiplier / accumulator / cache increment mode),

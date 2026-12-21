@@ -13,7 +13,7 @@
 #                         tries several on out/qd.json)
 #          MIN_FMAX       minimum Fmax in MHz that nextpnr must report (default 25.0: the clock is
 #                         25.000 MHz, so the design has to close it; MIN_FMAX=28 asks for the 12%
-#                         margin the blit-0.1 bitstream had)
+#                         margin the blit bitstream had)
 # Out:     out/qd.bin (+ .json, .asc, logs) and the release copy
 #          bitstreams/qd-<major>.<minor>.bin (version from src/top.v VERSION_*).  No .bin is
 #          written when the hardware check fails, nextpnr does not meet 25 MHz or Fmax is below MIN_FMAX.
@@ -74,7 +74,7 @@ iceunpack "$N.bin" "$N.unpacked.asc" && icepack "$N.unpacked.asc" "$N.roundtrip.
     || { rm -f "$N.bin"; echo "the bitstream does not survive iceunpack + icepack: no bitstream written"; exit 1; }
 rm -f "$N.unpacked.asc" "$N.roundtrip.bin"
 echo "Fmax $FMAX MHz ($(awk -v f="$FMAX" 'BEGIN { printf "%.0f", (f / 25.0 - 1) * 100 }') % over the 25.0 MHz clock), built with: $TC_DESC" | tee -a "$N.toolchain"
-awk -v f="$FMAX" 'BEGIN { exit !(f < 28.0) }' && echo "note: under 28 MHz (a 12 % margin; blit-0.1 has 18-25 %): the bitstream closes the 25.0 MHz clock and no more"
+awk -v f="$FMAX" 'BEGIN { exit !(f < 28.0) }' && echo "note: under 28 MHz (a 12 % margin; blit has 18-25 %): the bitstream closes the 25.0 MHz clock and no more"
 mkdir -p "$HERE/bitstreams"
 cp "$N.bin" "$RELEASE"
 echo "release bitstream: $RELEASE"

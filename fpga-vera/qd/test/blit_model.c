@@ -1,5 +1,5 @@
 /*
- * blit_model.c - reference model of the 1 bpp blitter of blit-0.1 and
+ * blit_model.c - reference model of the 1 bpp blitter of blit and
  * generator of the test stream for tb_blitter.v.
  *
  * The model works pixel by pixel on a 128 KB VRAM image and knows nothing of

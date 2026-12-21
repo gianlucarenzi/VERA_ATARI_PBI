@@ -1,8 +1,8 @@
 //`default_nettype none
 // qd: the VERA module as a QuickDraw engine.  Same pins, same 32 registers, same 25 MHz clock
-// as blit-0.1 and the original VERA; inside, a 640x480 1 bpp display, a cursor, and a small
+// as blit and the original VERA; inside, a 640x480 1 bpp display, a cursor, and a small
 // programmable processor (the QDE, qde_core.v) that runs QuickDraw from commands written to one
-// register.  The bus capture logic is the one of blit-0.1, unchanged.
+// register.  The bus capture logic is the one of blit, unchanged.
 //
 // Register map (the same 32 addresses):
 //   $00-$04  ADDR_L / ADDR_M / ADDR_H, DATA0, DATA1   direct access to the VRAM (addr_data.v)
@@ -213,7 +213,7 @@ module top(
     wire       do_write_c    = bus_write_r[2:1] == 2'b10;
     wire [4:0] access_addr_c = do_write_c ? wraddr_r : rdaddr_r;
 
-    // Pipeline stage between the bus capture and all the register logic (see blit-0.1): it adds one
+    // Pipeline stage between the bus capture and all the register logic (see blit): it adds one
     // clk25 period (40 ns) of latency to every register access; two CPU accesses are at least 4
     // cycles of the CPU clock apart (>= 2 us at 1.79 MHz), so it is invisible.
     reg        do_read     = 1'b0;

@@ -23,8 +23,7 @@ La VERAQD e':
 
 Perche' serve a un 6502: a 1 MHz il tempo del disegno e' quasi tutto della CPU che prepara i pixel. Qui il 6502 scrive il comando
 e basta: una `PAINT_RECT` costa alla GPU 17 us (166 istruzioni) piu' il blitter, e scrivere i suoi 9 byte costa alla CPU piu' che eseguirla.
-Misurato in emulazione con OpenGEOS sull'Atari (`atari800 -veraqd`, PAL): la scena di prova passa da **152 quadri sulla VERA con la FX cache e 97 sul VEBRA
-(blitter) a 22 sulla VERAQD**, e lo spostamento di un rettangolo 320x200 da 114 (VERA) e 6 (VEBRA) a **1 quadro**; il kernel diventa
+Misurato in emulazione con OpenGEOS sull'Atari (`atari800 -veraqd`, PAL): la scena di prova passa da **152 quadri sulla VERA con la FX cache a 22 sulla VERAQD**, e lo spostamento di un rettangolo 320x200 da 114 (VERA) a **1 quadro**; il kernel diventa
 12,8 KB piu' piccolo perche' tutto il codice di disegno della CPU sparisce. Quello che resta e' quasi solo il 6502 che scrive i comandi.
 
 **Riferimento per il programmatore** (registri, protocollo, tutti i comandi, formati, tempi; in inglese):
@@ -137,7 +136,7 @@ Sono prese da OpenGEOS con `tests/app_check.sh atari -` e `atari SYSINFO.APP` / 
 ## Regola d'oro: l'hardware non cambia
 
 Stesso pinout, stessi 32 registri, stesso quarzo a 25 MHz (il PLL non e' usato), SPI verso la SD invariata, pin
-audio pilotati a silenzio come in blit-0.1. `vera_module.pcf` assegna ogni porta allo stesso pin del `.pdc`
+audio pilotati a silenzio come nella versione blit. `vera_module.pcf` assegna ogni porta allo stesso pin del `.pdc`
 originale e `top` ha le stesse 19 porte: `check_pins.py` lo verifica a ogni build e a ogni test.
 
 ## La scelta: un motore programmabile, non una macchina a stati
@@ -161,7 +160,7 @@ funzione in piu' costa celle che non ci sono (il blitter da solo ne usa 1100). P
 
 ```
  CPU 6502 ---- bus 5 bit ----+----------------------------------------------------------+
-                              |  top.v  (cattura del bus di blit-0.1, registri, IRQ)     |
+                              |  top.v  (cattura del bus, registri, IRQ)     |
                               |                                                          |
    $0D-$19, $1B-$1D           |   qde_sys.v                                              |
    FIFO comandi 512 B  -----> |    +-----------+   porte   +-------------+               |
@@ -181,11 +180,11 @@ File di `src/`:
 
 | File | Cosa fa |
 |---|---|
-| `top.v` | Come blit-0.1: cattura del bus (stessi registri di pipeline), POR, registri `$00-$0C`, `$1E-$1F`, IRQ, SPI, WARMBOOT. Istanzia `qde_sys`, `mono_video`, `vram_if`, `addr_data` |
+| `top.v` | Cattura del bus (stessi registri di pipeline), POR, registri `$00-$0C`, `$1E-$1F`, IRQ, SPI, WARMBOOT. Istanzia `qde_sys`, `mono_video`, `vram_if`, `addr_data` |
 | `qde_core.v` | Il processore. Due clock per istruzione: **D** legge gli operandi e predecodifica (selezione del risultato, controlli dell'addizionatore, condizione di salto, indirizzi), **X** esegue con un AND-OR piatto. Registri, memoria dati, stack e memoria programmi in EBR; moltiplicatore 16x16 nel DSP |
 | `qde_sys.v` | Code comandi e risposte, caricamento del firmware, unita' I/O (FSM con ack registrato), unita' VRAM, finestra del blitter condivisa (CPU se il QDE e' fermo), registri cursore / colori / base, idle e IRQ |
 | `mono_video.v` | Video VGA 640x480@60 a 1 bpp: una parola da 32 bit per volta dalla VRAM (nessun line buffer), cursore 16x16 con maschera, due colori a 12 bit |
-| `blitter.v`, `vram_if.v`, `main_ram.v`, `addr_data.v`, `spi/spictrl.v`, `i2s_idle.v`, `reset_sync.v` | Da blit-0.1, invariati |
+| `blitter.v`, `vram_if.v`, `main_ram.v`, `addr_data.v`, `spi/spictrl.v`, `i2s_idle.v`, `reset_sync.v` | Invariati |
 
 ### Il QDE
 
@@ -289,7 +288,7 @@ ovali (38000 istruzioni per 200x200).
 
 Yosys 0.52 + nextpnr 0.7 (Debian 13), `./build.sh`:
 
-| | blit-0.1 | qd |
+| | blit | qd |
 |---|---:|---:|
 | Celle logiche | 5142 (97%) | **4432 (83%)** (4114 prima delle immagini) |
 | EBR | 17 | 23 (memoria programmi 16, registri 2, dati 2, stack 1, code 2) |
@@ -302,7 +301,7 @@ Yosys 0.52 + nextpnr 0.7 (Debian 13), `./build.sh`:
 critico, ma e' la sua area a peggiorarlo. **Il margine di 28 MHz (+12 %) e' superato dal seme 4 (28,41 MHz, +14 %)**: resta pero' una sola misura, e per decisione dell'utente
 (2026-12-20) la condizione e' che il progetto chiuda il clock di **25,000 MHz**, che chiude. Chi vuole piu' margine puo' togliere area dall'unita' delle immagini (un contatore all'indietro dello spazio che resta al posto di `rn` e del comparatore, la
 lunghezza calcolata dal firmware da `ra`; oppure registrare il confronto) e ripetere i semi con `tools/seeds.sh`. Il solo percorso che `icetime` (che non conosce i vincoli
-di nextpnr) dice oltre i 40 ns e' combinatorio dal pin `extbus_a` al pin `extbus_d` (la lettura del bus, 54,2 ns; blit-0.1 41,3): conta il tempo di accesso dell'host
+di nextpnr) dice oltre i 40 ns e' combinatorio dal pin `extbus_a` al pin `extbus_d` (la lettura del bus, 54,2 ns; blit 41,3): conta il tempo di accesso dell'host
 (centinaia di ns sull'Atari, sul C64 e sull'Apple II), non il clock.
 
 La versione a un solo clock per istruzione (decodifica, lettura dei registri, addizionatore, multiplexer del
@@ -318,7 +317,7 @@ la toolchain FPGA):
 | Test | Cosa verifica |
 |---|---|
 | `pins` | pinout e porte di `top` identici all'originale |
-| `i2s`, `addr`, `blit` | come in blit-0.1 (audio a riposo, `addr_data`, blitter contro `blit_model.c`) |
+| `i2s`, `addr`, `blit` | come nella versione blit (audio a riposo, `addr_data`, blitter contro `blit_model.c`) |
 | `core` | il QDE contro `qde_iss.h`, programmi casuali in lockstep a ogni istruzione, con attese I/O casuali |
 | `fw` | il firmware sul simulatore contro `qd_ref.h` (il QuickDraw di OpenGEOS portato in C): scene casuali di ogni gruppo di comandi, confronto della VRAM intera e delle risposte. Controllato con mutazioni (una condizione cambiata viene vista) e con la copertura delle righe del firmware (`QD_COV`) |
 | `desktop` | dopo l'accensione la VRAM ha la scacchiera grigia e il video e' acceso |

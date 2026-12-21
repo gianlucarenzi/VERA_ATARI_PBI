@@ -163,12 +163,7 @@ repository} (\texttt{VERA\_ATARI\_PBI}), quindi l'emulatore è
 \end{Highlighting}
 \end{Shaded}
 
-Lo stesso fork emula anche la \textbf{VEBRA} (Versatile Embedded Blitter
-Retro Adapter): la stessa scheda con il bitstream \texttt{blit-0.1}
-(\texttt{fpga-vera/blit-0.1}: schermo fisso 640×480 1 bpp, desktop
 grigio all'accensione, blitter 2D a \texttt{\$D11B-\$D11D}). È la stessa
-scheda PBI, avviata con \texttt{-vebra} al posto di \texttt{-verax16}:
-vedere \protect\hyperlink{la-scheda-vebra}{La scheda VEBRA}.
 
 \hypertarget{prerequisiti}{%
 \section{Prerequisiti}\label{prerequisiti}}
@@ -189,9 +184,7 @@ vedere \protect\hyperlink{la-scheda-vebra}{La scheda VEBRA}.
 L'emulazione della VERA è in \texttt{src/pbi\_verax16.c} (registri, FX,
 audio, SPI) e \texttt{src/vera\_video.c} (rendering). Senza
 \texttt{-\/-enable-pbi-verax16} le opzioni \texttt{-verax16} non
-esistono. La VEBRA non richiede altre opzioni: si compila con lo stesso
 \texttt{-\/-enable-pbi-verax16} (il suo blitter è in
-\texttt{src/vebra\_blit.c}).
 
 \hypertarget{rom-del-sistema-operativo-atari}{%
 \subsection{ROM del sistema operativo
@@ -295,10 +288,7 @@ DOS 2.0S, \texttt{RUNCPM.COM}, \texttt{VERA8030.SYS}\strut
 \texttt{TESTRIO} con autorun MyPicoDos e i file di prova\strut
 \end{minipage}\tabularnewline
 \begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{disk6-vebra.atr}\strut
 \end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-DOS 2.0S e \texttt{TESTBLIT.COM} come \texttt{AUTORUN.SYS}: parte
-all'avvio (per \texttt{-vebra})\strut
 \end{minipage}\tabularnewline
 \bottomrule
 \end{longtable}
@@ -428,45 +418,6 @@ della VERA\strut
 \end{minipage}\tabularnewline
 \bottomrule
 \end{longtable}
-
-\hypertarget{opzioni-della-scheda-vebra}{%
-\subsection{Opzioni della scheda
-VEBRA}\label{opzioni-della-scheda-vebra}}
-
-\begin{longtable}[]{@{}ll@{}}
-\toprule
-\begin{minipage}[b]{0.47\columnwidth}\raggedright
-Opzione\strut
-\end{minipage} & \begin{minipage}[b]{0.47\columnwidth}\raggedright
-Significato\strut
-\end{minipage}\tabularnewline
-\midrule
-\endhead
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{-vebra}\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-attiva la VEBRA al posto della VeraX16 (alias \texttt{-\/-use-vebra});
-con \texttt{-vebra} e \texttt{-verax16} insieme vince la VEBRA\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{-vebra-rom\ F}\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-ROM handler della VEBRA, per esempio \texttt{vebra\_pbi\_handler.rom}
-(default: nessuna; \texttt{VERAX16\_ROM} non viene usata)\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{-vebra-pbi-id\ N}, \texttt{-vebra-config-ms\ N},
-\texttt{-vebra-debuglevel\ N}, \texttt{-vebra-scale\ N},
-\texttt{-vebra-renderer\ R}, \texttt{-vebra-sdcard\ F}\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-uguali a \texttt{-verax16-\ldots{}}\strut
-\end{minipage}\tabularnewline
-\bottomrule
-\end{longtable}
-
-Non c'è \texttt{-vebra-psg-volume}: il bitstream non ha audio. Nel file
-di configurazione \texttt{VEBRA\_ROM} è la ROM della VEBRA; ogni altra
-chiave \texttt{VEBRA\_X} è letta come \texttt{VERAX16\_X}.
 
 \hypertarget{opzioni-utili-di-atari800}{%
 \subsection{Opzioni utili di atari800}\label{opzioni-utili-di-atari800}}
@@ -670,222 +621,6 @@ terminale 2:
 
 Dettagli in \texttt{README-fujinet.md}.
 
-\hypertarget{la-scheda-vebra}{%
-\section{La scheda VEBRA}\label{la-scheda-vebra}}
-
-La \textbf{VEBRA} è la stessa scheda (scheda PBI, FPGA a 25 MHz,
-registri a \texttt{\$D100-\$D11F}, bit di selezione \texttt{\$80} di
-\texttt{\$D1FF}) con il bitstream \texttt{blit-0.1} al posto della VERA
-48.0.1. Per il software è una VERA con schermo fisso 640×480 1 bpp, un
-desktop grigio dipinto all'accensione e un blitter; l'interfaccia di
-programmazione è in
-\texttt{Documentation/VERA-BLIT-0.1-Programmers-Reference.md}.
-
-Nell'emulatore è una \emph{personalità} dello stesso dispositivo, non
-una seconda scheda: porte di indirizzo, VRAM, SPI/SD, interrupt di VSync
-e di riga, sprite, palette, latch PBI e RAMbo 256K sono quelli
-dell'emulazione della VeraX16. La finestra VERA ha il titolo
-\textbf{VEBRA {[}A8{]}}.
-
-\hypertarget{avviarla}{%
-\subsection{Avviarla}\label{avviarla}}
-
-\begin{Shaded}
-\begin{Highlighting}[]
-\VariableTok{$EMU} \ExtensionTok{{-}xl}\NormalTok{ {-}pal {-}nopatch {-}vebra {-}run TESTBLIT.COM}
-\VariableTok{$EMU} \ExtensionTok{{-}xl}\NormalTok{ {-}pal {-}nopatch {-}vebra {-}vebra{-}rom vebra\_pbi\_handler.rom {-}run TESTBLIT.COM}
-\end{Highlighting}
-\end{Shaded}
-
-\begin{itemize}
-\tightlist
-\item
-  Di default non viene caricata nessuna ROM handler: quella della
-  VeraX16 (\texttt{vera\_pbi\_handler.rom}) scrive testo sul layer 1 e
-  coprirebbe il desktop, quindi con \texttt{-vebra}
-  \texttt{VERAX16\_ROM} del file di configurazione \textbf{non} è usata.
-  Senza ROM la scheda è comunque selezionata e i suoi registri
-  rispondono (il Math Pack resta a \texttt{\$D800}).
-\item
-  La ROM della VEBRA è \texttt{vebra\_pbi\_handler.rom}
-  (\texttt{make\ vebra\_pbi\_handler.rom}, sorgente
-  \texttt{vebra\_pbi\_handler.s}), si dà con \texttt{-vebra-rom\ F} o
-  \texttt{VEBRA\_ROM=F}. Come quella della VeraX16 non implementa
-  nessuna funzione; all'avvio aspetta la scheda e il desktop, poi vi
-  disegna sopra un banner: un riquadro bianco con testo nero 6×8 (nome,
-  significato della sigla, e release, interfaccia e capacità lette dalla
-  scheda). Con una scheda che non ha un bitstream blit, o senza scheda,
-  fa solo tre beep.
-\item
-  Partire a freddo (un emulatore nuovo, oppure \texttt{-run}): il
-  desktop viene dipinto una sola volta, 2,3 ms dopo l'accensione, e
-  \texttt{TESTBLIT} controlla lo stato che lascia nei registri del
-  blitter. Il tasto RESET dell'Atari non lo ridipinge: la scheda ha solo
-  il reset di accensione.
-\item
-  I test che usano audio, FX o il driver testuale (\texttt{TESTFX},
-  \texttt{TESTPLR}, \texttt{TESTRMT}, \texttt{TEST*}) sono per la
-  VeraX16.
-\end{itemize}
-
-Che cosa vede di diverso il software rispetto alla VeraX16:
-
-\begin{longtable}[]{@{}ll@{}}
-\toprule
-\begin{minipage}[b]{0.47\columnwidth}\raggedright
-\strut
-\end{minipage} & \begin{minipage}[b]{0.47\columnwidth}\raggedright
-VEBRA\strut
-\end{minipage}\tabularnewline
-\midrule
-\endhead
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-Discovery\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-DCSEL 63 legge \texttt{\textquotesingle{}V\textquotesingle{},0,1,2};
-DCSEL 62 legge
-\texttt{\textquotesingle{}B\textquotesingle{},\textquotesingle{}L\textquotesingle{},\textquotesingle{}I\textquotesingle{},\textquotesingle{}T\textquotesingle{}};
-DCSEL 61 legge interfaccia 1, capacità \texttt{\$7F}, 23 registri
-(\texttt{vera\_identify()}, \texttt{vera\_detect\_blit()} in
-\texttt{vera-tests/vera\_detect.h})\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{\$D11B-\$D11D}\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-la finestra del blitter (indice, dati, controllo/stato) al posto dei
-registri audio\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-bit 3 di \texttt{IEN} / \texttt{ISR}\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-blit terminato (non AFLOW); si azzera scrivendo 1\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{DC\_VIDEO}\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-video spento finché il desktop non è dipinto, poi layer 0 e VGA
-(\texttt{\$11}); maschera di scrittura \texttt{\$73}; il modo 1 (VGA) è
-l'unica uscita, ogni altro modo è video spento\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-FX\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-solo \texttt{FX\_CTRL} (DCSEL 2, \texttt{\$D109}): scritture
-trasparenti, hop a 16 bit, modo 4 bit\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-Audio\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-nessuno: PSG, PCM e AFLOW non esistono, l'emulatore non produce suono
-VERA\strut
-\end{minipage}\tabularnewline
-\begin{minipage}[t]{0.47\columnwidth}\raggedright
-Sprite\strut
-\end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-il finder degli sprite impiega 3 clock per sprite invece di 1\strut
-\end{minipage}\tabularnewline
-\bottomrule
-\end{longtable}
-
-\hypertarget{testblit-blitter-desktop-discovery-interrupt}{%
-\subsection{TESTBLIT --- blitter, desktop, discovery,
-interrupt}\label{testblit-blitter-desktop-discovery-interrupt}}
-
-\begin{Shaded}
-\begin{Highlighting}[]
-\VariableTok{$EMU} \ExtensionTok{{-}xl}\NormalTok{ {-}pal {-}nopatch {-}vebra {-}run TESTBLIT.COM}
-\end{Highlighting}
-\end{Shaded}
-
-Si compila con \texttt{make\ TESTBLIT.COM} (standalone, senza
-\texttt{VERA.SYS}). Controlla i frame di discovery, il desktop e i
-registri che lascia, la finestra del blitter (maschere, indice), i
-riempimenti di rettangoli con ogni tipo di costante, il pattern 8×8, le
-copie con shift, lo scorrimento nei due versi, le linee rette e oblique,
-una lista di comandi, BUSY e ABORT, e l'interrupt di fine blit tramite
-l'hook \texttt{VIMIRQ} di \texttt{vera\_irq.s}. Ogni sezione stampa il
-suo nome; un errore stampa il controllo e i valori. Risultato atteso:
-\textbf{PASS 86, FAIL 0}, in PAL e in NTSC. Alla fine il programma
-disegna una scena nella finestra VEBRA: una finestra con ombra, barra
-del titolo a pattern e casella di chiusura, icone, linee di ogni
-inclinazione e una selezione invertita che le incrocia. Poi la finestra,
-con il suo contenuto, rimbalza contro i lati dello schermo finché non si
-preme un tasto: il programma tiene in VRAM due schermi e li alterna al
-VSYNC (\texttt{L0\_TILEBASE}); in quello nascosto il blitter copia la
-finestra spostata di pochi pixel e ridisegna il desktop scoperto con il
-pattern al 50\%, così ogni immagine mostrata è completa.
-
-Dal disco il test parte da solo all'avvio (\texttt{TESTBLIT.COM} è il
-suo \texttt{AUTORUN.SYS}; dopo l'ultimo tasto segue il menu del DUP):
-
-\begin{Shaded}
-\begin{Highlighting}[]
-\VariableTok{$EMU} \ExtensionTok{{-}xl}\NormalTok{ {-}pal {-}nopatch {-}vebra {-}vebra{-}rom vebra\_pbi\_handler.rom disk6{-}vebra.atr}
-\end{Highlighting}
-\end{Shaded}
-
-Con \texttt{-nopatch} il disco viene letto alla velocità seriale reale:
-il risultato compare dopo circa 30 secondi.
-
-\hypertarget{che-cosa-modella-lemulazione-e-che-cosa-no}{%
-\subsection{Che cosa modella l'emulazione, e che cosa
-no}\label{che-cosa-modella-lemulazione-e-che-cosa-no}}
-
-Il blitter è un port in C di \texttt{blitter.v} e
-\texttt{boot\_desktop.v}, stato per stato (\texttt{src/vebra\_blit.c},
-senza header di atari800), non una riscrittura delle operazioni: dà lo
-stesso risultato per ogni operazione, usi sbagliati compresi
-(sovrapposizione nel verso sbagliato, \texttt{M\ \textgreater{}\ L} in
-una linea), e lo stesso numero di clock a 25 MHz dell'HDL, a meno di un
-clock.
-
-\begin{itemize}
-\tightlist
-\item
-  \textbf{Tempo.} Il clock VERA a 25 MHz deriva dai cicli della CPU
-  Atari. Il motore avanza fino a \emph{adesso} a ogni accesso a un
-  registro VERA e a ogni riga di raster VERA, quindi BUSY, l'indice e la
-  VRAM sono esatti quando il programma li guarda. Uno XOR 640×480 dura
-  \textasciitilde9,3 ms; il desktop 2,29 ms.
-\item
-  \textbf{Nessuna contesa sulla RAM.} Le durate sono quelle della sola
-  macchina a stati; sulla scheda la scansione video e la CPU si dividono
-  la RAM e un blit è di qualche percento più lento. Gli accessi di CPU e
-  blitter non sono intercalati dentro un clock.
-\item
-  \textbf{Interrupt.} Il bit 3 di ISR è esatto quando si legge; la linea
-  IRQ verso la CPU sale alla sincronizzazione successiva, al più una
-  scanline Atari (\textasciitilde63 µs) in ritardo.
-\item
-  \textbf{Immagine.} Ciò che scrive il blitter si vede dalla riga VERA
-  successiva, non a metà riga.
-\item
-  \textbf{Palette e attributi degli sprite.} La RAM sotto
-  \texttt{\$1FA00-\$1FFFF} è separata da quella che il video legge lì:
-  la CPU scrive entrambe, il blitter solo la RAM. L'emulatore ne tiene
-  una copia ombra: le letture di \texttt{DATA0/1} vengono dall'ombra, le
-  scritture del blitter lì non cambiano palette né sprite.
-\item
-  \textbf{Lista di comandi.} Durante una lista il registro indice mostra
-  già il valore finale; alla fine è uguale a quello della scheda.
-\end{itemize}
-
-\hypertarget{verificare-il-solo-motore-del-blitter}{%
-\subsubsection{Verificare il solo motore del
-blitter}\label{verificare-il-solo-motore-del-blitter}}
-
-\begin{Shaded}
-\begin{Highlighting}[]
-\BuiltInTok{cd}\NormalTok{ ../atari800}
-\ExtensionTok{test/vebra/run.sh}\NormalTok{            \# 8 semi × 2000 operazioni, più il desktop}
-\end{Highlighting}
-\end{Shaded}
-
-Compila il motore con un harness su host e lo confronta con
-\texttt{fpga-vera/blit-0.1/test/blit\_model.c} di questo repository (si
-cambia con \texttt{BLIT\_MODEL}), operazione per operazione, scritture
-in RAM comprese.
-
 \hypertarget{risoluzione-dei-problemi}{%
 \section{Risoluzione dei problemi}\label{risoluzione-dei-problemi}}
 
@@ -933,23 +668,17 @@ Errori SIO o velocità sbagliata in \texttt{TESTRIO}\strut
 manca \texttt{-nopatchall}\strut
 \end{minipage}\tabularnewline
 \begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{ERROR:\ no\ VEBRA\ (blit-0.1)\ card\ found.}\strut
 \end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-manca \texttt{-vebra} (oppure è stato usato \texttt{-verax16})\strut
 \end{minipage}\tabularnewline
 \begin{minipage}[t]{0.47\columnwidth}\raggedright
-\texttt{FAIL\ {[}2{]}\ desktop} in \texttt{TESTBLIT}\strut
 \end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
 l'emulatore non è partito a freddo: qualcosa ha già usato il blitter, o
 il programma è stato eseguito due volte; avviare un emulatore
 nuovo\strut
 \end{minipage}\tabularnewline
 \begin{minipage}[t]{0.47\columnwidth}\raggedright
-La finestra VEBRA mostra un banner di testo
 (\texttt{VERA\ MODULE\ FW})\strut
 \end{minipage} & \begin{minipage}[t]{0.47\columnwidth}\raggedright
-è stata data la ROM handler della VeraX16 con \texttt{-vebra-rom} o
-\texttt{VEBRA\_ROM}; scrive testo sopra il desktop\strut
 \end{minipage}\tabularnewline
 \bottomrule
 \end{longtable}

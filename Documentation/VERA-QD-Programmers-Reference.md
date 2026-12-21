@@ -2,7 +2,7 @@
 
 This document describes **VERA qd**, a bitstream for the VERA board (Lattice iCE40 UP5K) of the
 VeraX16 PBI card for the Atari 8-bit computers. It is the sibling of
-[blit-0.1](VERA-BLIT-0.1-Programmers-Reference.md) and uses the same names where things are the same.
+The 1 bpp blitter and uses the same names where things are the same.
 
 qd is a **QuickDraw engine**: the CPU writes *commands* (a byte stream, like the QuickDraw calls of a
 classic Macintosh) into one register, and a small processor inside the FPGA, the **QDE**, draws with the
@@ -22,7 +22,7 @@ while it goes on.
 * Embedded video RAM of 128 kB. The bitmap, the icons, the fonts and the saved windows live there.
 * The QDE: 16 bit processor, program memory 4096 words, **the program (the firmware) is part of the
   bitstream and can also be loaded at run time** ($11-$14), so the set of commands can still grow.
-* The blitter of blit-0.1 (see its reference: rectangle fill, copy with shift, 16 raster operations, lines,
+* The blitter of the blit (see its reference: rectangle fill, copy with shift, 16 raster operations, lines,
   patterns), used by the QDE; the CPU can use it directly while the QDE is halted.
 * Same 32 registers, same pins, same 25 MHz clock as the VERA. SPI to the SD card unchanged. No audio.
 * **Power-on desktop**: the QDE paints a 50% gray 640x480 desktop at reset (BUSY until done, about 2.4 ms).
@@ -55,7 +55,7 @@ while it goes on.
 | $18 | CUR_Y_L | cursor y, low byte |
 | $19 | CUR_Y_H | bits 10:8 |
 | $1A | | reserved |
-| $1B | BLT_INDEX | raw blitter window, **valid while the QDE is halted** (see blit-0.1) |
+| $1B | BLT_INDEX | raw blitter window, **valid while the QDE is halted** (see the blit) |
 | $1C | BLT_DATA | |
 | $1D | BLT_CTRL | |
 | $1E | SPI_DATA | SD card, as in the VERA |
@@ -364,7 +364,7 @@ Any other opcode is skipped as a NOP **without** its parameters: do not send und
 
 Engine time is two clocks for an instruction without waits (average 2.5 clocks including waits for the blitter
 and the RAM, in the simulations), 25 MHz. Instruction counts from the instruction set simulator
-(`test/qd_bench.c`), the cost of the command alone; **add the blitter time** (blit-0.1 reference: a fill of the
+(`test/qd_bench.c`), the cost of the command alone; **add the blitter time** (the blit reference: a fill of the
 whole screen takes 2.3 ms, a 200x100 XOR 0.64 ms, a glyph 13 us). One instruction is about 0.1 us.
 
 | Command | QDE instructions | Blitter runs |
@@ -427,7 +427,7 @@ All of it runs in simulation (Icarus Verilog), `test/run.sh`:
   and partly outside, colours, page flip), the sync widths, the vblank pulse;
 * the power-on desktop, the discovery, the FIFOs and their counters, the system commands, halt / restart and
   the firmware loader;
-* the blitter and `addr_data` as in blit-0.1;
+* the blitter and `addr_data` as in the blit;
 * the whole chip through the bus pins, first on the RTL and then on the netlist of Yosys (`out/qd.json` from
   `./build.sh` seed 4, with the cell models): the two runs give the same 71 bus reads and the same checksum of
   the VGA pins, 6ac07422 (`test/gatelevel.sh`, 21 minutes for the netlist). It is the netlist, not the placement

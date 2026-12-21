@@ -1,4 +1,4 @@
-/* blit_core.h - the pixel-exact model of the 1 bpp blitter (taken from blit-0.1/test/blit_model.c,
+/* blit_core.h - the pixel-exact model of the 1 bpp blitter (taken from blit/test/blit_model.c,
  * which is the specification the HDL of the blitter meets).  VRAM is the array `vram`; the register
  * file `rf` is written by the engine through the blitter window.  Included by qd_ref.c / qde_iss.h. */
 #ifndef BLIT_CORE_H

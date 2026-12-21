@@ -39,9 +39,5 @@ Il progetto include una suite di test avanzata per validare l'implementazione ha
 
 Come compilare l'emulatore e lanciare ogni test, con le opzioni e i risultati attesi: [`Documentation/EMULATOR-TESTS.it.md`](Documentation/EMULATOR-TESTS.it.md) ([PDF](Documentation/EMULATOR-TESTS.it.pdf)); in inglese [`Documentation/EMULATOR-TESTS.en.md`](Documentation/EMULATOR-TESTS.en.md) ([PDF](Documentation/EMULATOR-TESTS.en.pdf)).
 
-Bitstream `blit-0.1` (VERA come acceleratore 2D 640x480 1 bpp, per openGEOS): riferimento per il programmatore in inglese, nello stile di quello ufficiale, in [`Documentation/VERA-BLIT-0.1-Programmers-Reference.md`](Documentation/VERA-BLIT-0.1-Programmers-Reference.md); progetto, area e timing in [`fpga-vera/blit-0.1/README.md`](fpga-vera/blit-0.1/README.md).
-
-Quella scheda si chiama **VEBRA** (Versatile Embedded Blitter Retro Adapter) ed è emulata in atari800 con `-vebra` (stessa scheda PBI della VeraX16, bitstream diverso): `TESTBLIT.COM` (`make TESTBLIT.COM`, sorgente `vera-tests/test_blit.c`) ne controlla discovery, desktop, blitter, linee, liste di comandi e interrupt. La ROM PBI minimale della VEBRA (solo banner, nessuna funzione) è `vebra_pbi_handler.s` → `vebra_pbi_handler.rom`, da usare con `-vebra-rom`. Vedere la sezione "La scheda VEBRA" di [`Documentation/EMULATOR-TESTS.it.md`](Documentation/EMULATOR-TESTS.it.md).
-
 ---
 *Questo progetto è un ponte tra l'era d'oro degli 8-bit Atari e le possibilità offerte dall'hardware moderno, espandendo i confini di ciò che queste macchine leggendarie possono visualizzare.*
