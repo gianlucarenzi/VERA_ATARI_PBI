@@ -47,7 +47,7 @@ enum { OP_NOP = 0, OP_INIT_PORT, OP_SET_ORIGIN, OP_CLIP_RECT, OP_CLIP_RECTS, OP_
        OP_LINE_TO, OP_LINE, OP_GET_PIXEL,
        OP_COPY_BITS = 0x20, OP_COPY_BITS_RAM, OP_SCROLL_RECT, OP_MOVE_RECT, OP_COPY_MASK,
        OP_FRAME_POLY = 0x28, OP_PAINT_POLY, OP_ERASE_POLY, OP_INVERT_POLY, OP_FILL_POLY,
-       OP_TEXT_FONT = 0x30, OP_TEXT_FACE, OP_TEXT_MODE, OP_DRAW_CHAR, OP_DRAW_STRING, OP_CHAR_WIDTH, OP_STRING_WIDTH, OP_FONT_INFO,
+       OP_TEXT_FONT = 0x30, OP_TEXT_FACE, OP_TEXT_MODE, OP_DRAW_CHAR, OP_DRAW_STRING, OP_CHAR_WIDTH, OP_STRING_WIDTH, OP_FONT_INFO, OP_TEXT_BOX,
        OP_FRAME_ARC = 0x50, OP_PAINT_ARC, OP_ERASE_ARC, OP_INVERT_ARC, OP_FILL_ARC,
        OP_SECT_RECT = 0x40, OP_UNION_RECT, OP_PT_IN_RECT, OP_EMPTY_RECT, OP_EQUAL_RECT, OP_SUBTRACT_RECT, OP_OFFSET_RECT, OP_INSET_RECT,
        OP_REC_BEGIN = 0x70, OP_REC_END, OP_EXEC_LIST,
@@ -327,8 +327,10 @@ static void c_text_font(void)
 static int have_font(void) { return thePort->txFont != 0; }
 static void gen_text(void)
 {
-    int k = rr(0, 12), i, n;
+    int k = rr(0, 13), i, n;
     uint8_t str[64];
+    Rect box;
+    uint8_t txt[256];
     if (k == 12) {
         uint8_t fi[4];
         qd_font_info(fi);
@@ -337,6 +339,24 @@ static void gen_text(void)
         return;
     }
     if (!have_font() || k == 0) { c_text_font(); if (!have_font()) return; }
+    if (k == 13) {                                              /* a text box: words, spaces, returns, glyphs off the font */
+        rand_rect(&box, 1);
+        if (rr(0, 2) == 0) { box.right = box.left + rr(1, 180); box.bottom = box.top + rr(1, 90); }
+        n = rr(0, 60);
+        for (i = 0; i < n; i++) {
+            int r = rr(0, 9);
+            if (r == 0) txt[i] = 32;
+            else if (r == 1) txt[i] = 13;
+            else { int ch = rr(thePort->txFont->first - 2, thePort->txFont->last + 2); txt[i] = ch < 1 ? 1 : (uint8_t)ch; }
+        }
+        if (rr(0, 3) == 0) { c_pen_size(); }
+        if (rr(0, 3) == 0) { c_pen_pat(); }
+        if (rr(0, 3) == 0) { c_back_pat(); }
+        qd_text_box(&box, txt, n);
+        put8(OP_TEXT_BOX); putrect(&box); put8(n); for (i = 0; i < n; i++) put8(txt[i]);
+        note("TEXT_BOX %d %d %d %d %d\n", box.top, box.left, box.bottom, box.right, n);
+        return;
+    }
     if (k == 1) { int f = rr(0, 7); thePort->txFace = f; put8(OP_TEXT_FACE); put8(f); note("TEXT_FACE %d\n", f); return; }
     if (k == 2) { int m = rr(0, 7); thePort->txMode = m; put8(OP_TEXT_MODE); put8(m); note("TEXT_MODE %d\n", m); return; }
     if (k == 3) { thePort->txFont = 0; put8(OP_TEXT_FONT); put24(0xFF0000); note("TEXT_FONT none\n"); return; }

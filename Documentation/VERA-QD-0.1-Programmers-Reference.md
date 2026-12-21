@@ -247,12 +247,23 @@ so one block can be shared by every port.
 | $35 | CHAR_WIDTH | char8 | -> 2 bytes (little endian): the advance, bold included |
 | $36 | STRING_WIDTH | n8, n chars | -> 2 bytes (little endian) |
 | $37 | GET_FONT_INFO | | -> 4 bytes: ascent, descent (height - ascent), the widest advance of the font, leading (0); all 0 without a font |
+| $38 | TEXT_BOX | box, n8, n chars | erases the box with the background pattern, frames it with the pen, then draws the text wrapped inside the frame (see below) |
 
 The pen location is the **baseline** origin: the glyph is drawn `ascent` rows above it, and the pen moves right by the
 advance. Bold smears the glyph one pixel to the right and adds one pixel to the advance; italic shifts each row
 above the baseline one pixel to the right for every 4 rows it is higher (the cell grows by `(ascent-1)/4`
 pixels, 24 at most); underline draws one row below the baseline, as wide as the advance. The glyph is combined
 with the bitmap by the text mode (default OR: the black pixels of the glyph are painted).
+
+**TEXT_BOX** draws a box and its text: the box is erased with the background pattern (mode COPY), then framed with the
+pen (as FRAME_RECT), then the text is drawn inside the frame, clipped to the inside of the frame (the box inset by
+the pen size, 0 when the pen is less than 1) and to the clip of the port. The text is in the font, face and mode of
+the port, left justified. Words wrap at spaces; a carriage return (13) ends the line; a word longer than the line is
+broken between characters. The first baseline is `inside top + ascent`, each line advances by the font height, and
+the text stops when the top of a line (baseline - ascent) is at or below the inside bottom. The pen ends where the
+last character moved it (or unchanged when nothing is drawn). The text is buffered in the VRAM scratch at `SCR + 128`
+(up to 255 characters), and the clip is cut to the inside of the frame for the text and restored after it; the
+ellipse inset tables are used as work memory, so the next oval or round rectangle builds its table again.
 
 ### Rectangles (no drawing)
 
@@ -382,7 +393,7 @@ the loop visits every edge on every row); they are meant for shapes that are not
 While the QDE is halted (QD_CTRL bit 0), write the address to FW_ADDR ($11, $12), then the words: low byte to
 $13, high byte to $14 (this stores it and steps the address). `tools/qdasm.py` assembles `fw/qd.s` into
 `src/qd_fw.hex`, which is also what the bitstream starts with. Then write QD_CTRL = 2 (RESTART). The program
-memory holds 4096 words; the supplied firmware uses 3628.
+memory holds 4096 words; the supplied firmware uses 3955.
 
 ## Verification
 

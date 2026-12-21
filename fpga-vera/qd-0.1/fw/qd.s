@@ -5,6 +5,7 @@
 .include "qd_line.s"
 .include "qd_copy.s"
 .include "qd_text.s"
+.include "qd_box.s"
 .include "qd_shape.s"
 .include "qd_util.s"
 .include "qd_poly.s"
@@ -25,7 +26,7 @@ optab:
         .word h_copy_bits,  h_copy_bits_ram, h_scroll_rect, h_move_rect, h_copy_mask, main, main, main   ; 20-27
         .word h_frame_poly, h_paint_poly, h_erase_poly, h_invert_poly, h_fill_poly, main, main, main   ; 28-2F
         .word h_text_font, h_text_face, h_text_mode, h_draw_char, h_draw_string, h_char_width, h_string_width, h_font_info   ; 30-37
-        .word main, main, main, main, main, main, main, main              ; 38-3F
+        .word h_text_box, main, main, main, main, main, main, main        ; 38-3F
         .word h_sect_rect, h_union_rect, h_pt_in_rect, h_empty_rect, h_equal_rect, h_subtract_rect, h_offset_rect, h_inset_rect   ; 40-47
         .word main, main, main, main, main, main, main, main              ; 48-4F
         .word h_frame_arc, h_paint_arc, h_erase_arc, h_invert_arc, h_fill_arc, main, main, main   ; 50-57

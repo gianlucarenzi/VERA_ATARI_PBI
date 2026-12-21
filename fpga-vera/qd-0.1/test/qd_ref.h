@@ -496,6 +496,60 @@ static void qd_draw_char(int ch)
 }
 static void qd_draw_string(const uint8_t *s) { while (*s) qd_draw_char(*s++); }
 
+/* TEXT_BOX: frame, erase, wrapped text clipped to the inside of the frame */
+static void qd_text_box(const Rect *box, const uint8_t *s, int n)
+{
+    Rect in, saved[QD_MAXCLIP], cut[QD_MAXCLIP], t;
+    int savedn = thePort->nclip, m = 0, i = 0, j, w, ch, cw;
+    const Font *f = thePort->txFont;
+    short ph, pv, base;
+    qd_erase_rect(box);
+    qd_frame_rect(box);
+    ph = thePort->pnSize.h > 0 ? thePort->pnSize.h : 0;
+    pv = thePort->pnSize.v > 0 ? thePort->pnSize.v : 0;
+    in.left = (short)(box->left + ph); in.right = (short)(box->right - ph);
+    in.top = (short)(box->top + pv); in.bottom = (short)(box->bottom - pv);
+    if (in.left >= in.right || in.top >= in.bottom) return;
+    if (!f || n <= 0) return;
+    for (i = 0; i < savedn; i++) {
+        saved[i] = thePort->clip[i];
+        if (qd_sect_rect(&saved[i], &in, &t)) cut[m++] = t;
+    }
+    if (m == 0) return;
+    for (i = 0; i < m; i++) thePort->clip[i] = cut[i];
+    thePort->nclip = (uint8_t)m;
+    base = (short)(in.top + f->ascent);
+    i = 0;
+    while ((short)(base - f->ascent) < in.bottom) {
+        thePort->pnLoc.h = in.left;
+        thePort->pnLoc.v = base;
+        for (;;) {
+            if (i >= n) { thePort->nclip = (uint8_t)savedn; for (j = 0; j < savedn; j++) thePort->clip[j] = saved[j]; return; }
+            ch = s[i];
+            if (ch == 13) { ++i; break; }
+            if (ch == 32) { qd_draw_char(ch); ++i; continue; }
+            j = i; w = 0;
+            while (j < n && s[j] != 32 && s[j] != 13) { w += qd_char_width(s[j]); ++j; }
+            if ((short)(thePort->pnLoc.h + w) <= in.right) {
+                while (i < j) qd_draw_char(s[i++]);
+            } else if (thePort->pnLoc.h != in.left) {
+                break;
+            } else {
+                for (;;) {
+                    if (i >= j) break;
+                    cw = qd_char_width(s[i]);
+                    if ((short)(thePort->pnLoc.h + cw) > in.right && thePort->pnLoc.h != in.left) break;
+                    qd_draw_char(s[i++]);
+                }
+                break;
+            }
+        }
+        base = (short)(base + f->height);
+    }
+    thePort->nclip = (uint8_t)savedn;
+    for (i = 0; i < savedn; i++) thePort->clip[i] = saved[i];
+}
+
 /* ---- font info (level 2) ---- */
 static void qd_font_info(uint8_t out[4])
 {

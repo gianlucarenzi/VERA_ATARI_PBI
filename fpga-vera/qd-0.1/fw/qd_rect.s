@@ -210,21 +210,26 @@ fi_l:   RD8 r0
 ; FRAME_RECT: four bands of the pen size inside the rectangle, or the whole rectangle when it is thin
 h_frame_rect:
         GETRECT RECT
+        CALL frame_rect_local
+        JMP main
+
+; frame_rect_local: the frame of RECT as FRAME_RECT draws it (TEXT_BOX frames its box with it; the pen, pattern and mode of the port)
+frame_rect_local:
         LDA r0, PNMODE
         STA r0, PL_MODE
         LDI r0, #PNPAT
         STA r0, PL_PAT
         LOADRECT RECT
         CMP r1, r3
-        BGE pr_skip                 ; empty
+        BGE fr_ret                  ; empty
         CMP r0, r2
-        BGE pr_skip
+        BGE fr_ret
         LDA r4, PNSZ_H
         LDA r5, PNSZ_V
         CMP r4, #1
-        BLT pr_skip
+        BLT fr_ret
         CMP r5, #1
-        BLT pr_skip
+        BLT fr_ret
         MOV r6, r3
         SUB r6, r1
         MOV r7, r4
@@ -261,10 +266,10 @@ h_frame_rect:
         MOV r1, r3
         SUB r1, r4
         CALL paint_local
-        JMP main
+        RET
 fr_all: LOADRECT RECT
         CALL paint_local
-        JMP main
+fr_ret: RET
 
 ; ---- GET_PIXEL h v -> one byte: the pixel (1 black), 0 outside the bitmap
 h_get_pixel:
